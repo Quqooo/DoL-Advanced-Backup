@@ -3,7 +3,7 @@ import { categoryOfGroup, type Item } from '../../core/item';
 import type { Category } from '../../core/types';
 import type { BlobResolver } from '../../pack/encode';
 import type { FrozenRestoreMirror } from '../plan/mirror';
-import type { RestorePlan, RestoreReport, RestoreWarning } from '../types';
+import type { DbSection, RestorePlan, RestoreReport, RestoreWarning } from '../types';
 
 export interface ApplyInput {
   plan: RestorePlan;
@@ -28,6 +28,7 @@ export interface ApplyState {
   /** 包格式：1 与 2 用不同的值解码器 */
   format: 1 | 2;
   resolve: BlobResolver;
+  takeValidatedDb?(name: string): DbSection | undefined;
   report: RestoreReport;
   /** 本机已有的库名，判「库在就跳过」用 */
   dbNames: Set<string>;

@@ -187,7 +187,7 @@ export async function applyDbs(state: ApplyState): Promise<void> {
       bump(state.report, item, 'skipped');
       continue;
     }
-    const section = await sectionOf(name);
+    const section = state.takeValidatedDb?.(name) ?? await sectionOf(name);
     try {
       assertWholeDbTarget(name);
       if (orderMerge) await mergeOrderRecord(section, state.plan.imagePacks);

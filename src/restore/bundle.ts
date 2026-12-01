@@ -39,6 +39,8 @@ export interface Bundle {
   has(path: string): boolean;
   read(path: string): Promise<Uint8Array>;
   readJson<T>(path: string): Promise<T>;
+  /** Blob ZIP 的分区读取返回独占的 JSON，其他来源不走单库复用。 */
+  ownsParsedSections?: true;
   /** 复用已打开的包时，单次执行结束即可释放旧格式的整库缓存。 */
   releaseLegacyIdb?: () => void;
 }
@@ -283,7 +285,8 @@ export async function openBundle(source: Uint8Array | Blob, overrides?: Partial<
   let zipSource: ZipSource = source instanceof Uint8Array ? bytesSource(source) : blobSource(source);
 
   // 只读头部判容器：普通 zip 在这里只多读 32 字节
-  if (hasModPackMagic(await zipSource.read(0, 32))) {
+  const wrapped = hasModPackMagic(await zipSource.read(0, 32));
+  if (wrapped) {
     const container = zipSource;
     const layout = await readModPackLayoutFrom({
       size: container.size,
@@ -339,7 +342,11 @@ export async function openBundle(source: Uint8Array | Blob, overrides?: Partial<
     return data;
   };
 
-  return { ...bundleOf(manifest, names, await preloadMapping(names, read)), releaseLegacyIdb: () => { idbBytes = null; } };
+  return {
+    ...bundleOf(manifest, names, await preloadMapping(names, read)),
+    ...(source instanceof Uint8Array || wrapped ? {} : { ownsParsedSections: true }),
+    releaseLegacyIdb: () => { idbBytes = null; },
+  };
 }
 
 /**

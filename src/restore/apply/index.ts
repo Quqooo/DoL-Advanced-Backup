@@ -8,10 +8,10 @@ import { createDecoder } from '../../pack/decode';
 import { validateEncoded } from '../../pack/validate';
 import { databases } from '../../store/idb';
 import { removePendingDrop } from '../../store/pending-drop';
-import { loadBlobs } from '../bundle';
+import { loadBlobs, sectionDirectory } from '../bundle';
 import { mirrorPlan } from '../clean';
 import { freezeMirror, prepareMirror } from '../plan/mirror';
-import type { RestorePlan, RestoreReport } from '../types';
+import type { DbSection, RestorePlan, RestoreReport } from '../types';
 import { assertSelectedDbTargets } from '../db-targets';
 import { applyDbs, openDbSections } from './dbs';
 import { applyKeys } from './keys';
@@ -30,13 +30,13 @@ interface Step {
   run: () => Promise<void>;
 }
 
-/** 写入前逐库预检；只累计选中载荷引用的块，不保留全分区对象图。 */
+/** 写入前逐库预检，只累计选中载荷引用的块。单库覆盖可移交一个独占对象图。 */
 async function validatePayloads(
   plan: RestorePlan,
   selected: ReadonlySet<string>,
   signal?: AbortSignal,
   tick?: (fraction: number, label?: string) => void,
-): Promise<Map<string, Uint8Array>> {
+): Promise<{ blobs: Map<string, Uint8Array>; reusable?: DbSection }> {
   throwIfAborted(signal);
   verifySectionIndex(plan.bundle, plan.sections);
   const blobs = new Map<string, Uint8Array>();
@@ -61,6 +61,16 @@ async function validatePayloads(
     if (item.kind === 'save' || item.kind === 'idb') payloads.push(item);
   }
 
+  // 单库覆盖后立即消费预检对象。多选会让对象图在其他校验或写入期间驻留。
+  const only = payloads[0];
+  const { bundle } = plan;
+  const reusableDb = selected.size === 1 && only?.kind === 'idb' && plan.mode === 'overwrite'
+    && bundle.ownsParsedSections === true && bundle.manifest.format === 3
+    && bundle.manifest.options.compression === 'standard'
+    ? sectionDirectory(bundle.manifest).databases.get(nameOfAddr(only.addr) ?? '')
+    : undefined;
+  const reuse = reusableDb !== undefined && reusableDb.bytes >= 32 * 1024 * 1024;
+  let reusable: DbSection | undefined;
   let sectionOf: Awaited<ReturnType<typeof openDbSections>> | undefined;
   let lastYield = performance.now();
   let done = 0;
@@ -96,6 +106,7 @@ async function validatePayloads(
           check(record.value, path);
         }
       }
+      if (reuse) reusable = db;
     }
     done++;
     // 缓存命中时 await 可能只排微任务。长时间逐库预检也要让界面刷新、处理取消。
@@ -105,7 +116,7 @@ async function validatePayloads(
     }
     throwIfAborted(signal);
   }
-  return blobs;
+  return { blobs, ...(reusable ? { reusable } : {}) };
 }
 
 /**
@@ -149,7 +160,7 @@ export async function applyPlan(input: ApplyInput): Promise<RestoreReport> {
     input.onProgress?.({ ratio, ...(label ? { label } : {}) });
   };
   emit(0);
-  const blobs = await validatePayloads(input.plan, input.selected, input.signal,
+  const checked = await validatePayloads(input.plan, input.selected, input.signal,
     input.onProgress ? (ratio, label) => emit(ratio * LOAD_END, label) : undefined);
   emit(LOAD_END);
   throwIfAborted(input.signal);
@@ -180,7 +191,15 @@ export async function applyPlan(input: ApplyInput): Promise<RestoreReport> {
     selected: input.selected,
     selfPack: input.selfPack === true,
     format: input.plan.bundle.manifest.format === 1 ? 1 : 2,
-    resolve: file => blobs.get(file) ?? null,
+    resolve: file => checked.blobs.get(file) ?? null,
+    ...(checked.reusable ? {
+      takeValidatedDb(name: string) {
+        if (checked.reusable?.name !== name) return undefined;
+        const db = checked.reusable;
+        delete checked.reusable;
+        return db;
+      },
+    } : {}),
     report,
     ...(input.signal ? { signal: input.signal } : {}),
     dbNames: new Set((await databases()).map(item => item.name)),
