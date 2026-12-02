@@ -690,13 +690,13 @@
 	gap: 0;
 }
 
-/* (?) 带原版 `.tooltip-anchor` 的 1px 下边框：同一行里只有它比文字高 1px，
+/* 原版 (?) 带 1px 下边框：同一行里只有它比文字高 1px，
    `.advbk-options` 的 `align-items: center` 会把这行整体居中，
    于是行内文字比隔壁低 0.5px、整行多 1px，卡片跟着被撑高。
    只删边框会同时丢掉原版的虚线提示，所以改用背景画同一条线：
    视觉一致，不参与布局，行高与相邻选项相同。
    `background-image` 而不是 `border-bottom`：后者会计入盒子高度。 */
-.advbk-option-tip .tooltip-anchor {
+.advbk-option-tip .advbk-option-help {
 	border-bottom: 0;
 	background-image: repeating-linear-gradient(
 		90deg,
