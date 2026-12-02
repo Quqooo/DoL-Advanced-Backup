@@ -1,4 +1,5 @@
 import type { Category, LangPref } from '../core/types';
+import { formatBytes } from '../core/format';
 import type { ProgressPhase } from '../core/progress';
 import type { RestoreWarningCode } from '../restore/types';
 
@@ -25,8 +26,7 @@ export interface Strings {
   scanExpired: string;
   exportScanExpired: string;
   imported: (applied: number, skipped: number, failed: number) => string;
-  /** 恢复报告里的失败明细：一条一行，悬停看全 */
-  importFailures: (lines: readonly string[]) => string;
+  importFailures: (count: number, preview: readonly string[]) => string;
   /** 失败清单的一行：「条目：原因」；分隔符随语言变，不能写死在代码里 */
   failureLine: (item: string, reason: string) => string;
   reloadTitle: string;
@@ -35,6 +35,7 @@ export interface Strings {
   reloadLater: string;
   /** 警告 / 错误条上的消除按钮 */
   noticeDismiss: string;
+  noticeDetails: string;
   modeMerge: string;
   modeMissing: string;
   modeOverwrite: string;
@@ -119,7 +120,7 @@ export interface Strings {
   okAction: string;
   /** 安卓保存插件装不下整包时的风险告知；参数是整包与上限的 MB 数 */
   oversizeTitle: string;
-  oversizeBody: (mb: number, limit: number) => string;
+  oversizeBody: (size: string, limit: number) => string;
   oversizeSplit: string;
   oversizeProceed: string;
   oversizeCancel: string;
@@ -133,6 +134,7 @@ export interface Strings {
   partialNoAddresses: string;
   restoreCancelled: string;
   deletableCount: (count: number) => string;
+  previewDeletableCount: (count: number) => string;
   /**
    * 软依赖提示：导出与恢复前按类型汇总，参数是该类型的条数。
    * 只用「标签：数量」的形状，省去单复数与语序差异。
@@ -211,6 +213,8 @@ export interface Strings {
   restorePackAppliedDropFailed: string;
   restorePackRetryDrop: string;
   restorePackError: (message: string) => string;
+  restorePackChangesKept: string;
+  restorePackCancelAndRemove: string;
   restorePackCleanHint: string;
   /** 正本发现「自恢复包被当成模组装进来了」 */
   packFoundTitle: string;
@@ -299,6 +303,24 @@ export interface Strings {
   errors: Record<string, string | ErrorText>;
 }
 
+const budgetLabels = new Map<string, readonly [zh: string, en: string]>([
+  ['centralBytes', ['文件列表大小上限', 'file list size limit']],
+  ['centralEntries', ['文件数量上限', 'file count limit']],
+  ['containerMetadataBytes', ['ModPack 信息大小上限', 'ModPack metadata size limit']],
+  ['indexEntries', ['备份条目数量上限', 'backup item count limit']],
+  ...['compressed', 'input'].map(kind => [kind, ['压缩后大小上限', 'compressed size limit']] as const),
+  ...['declared', 'actual', 'output'].map(kind => [kind, ['解压后大小上限', 'uncompressed size limit']] as const),
+]);
+
+function bundleLimitText(kind: string | number, limit: string | number, lang: Lang): string {
+  const label = budgetLabels.get(String(kind));
+  if (!label) return '';
+  const formatted = kind === 'centralEntries' || kind === 'indexEntries'
+    ? `${limit} ${lang === 'zh' ? '项' : 'items'}`
+    : formatBytes(Number(limit));
+  return ` (${label[lang === 'zh' ? 0 : 1]} ${formatted})`;
+}
+
 const ZH: Strings = {
   tab: '高级备份',
   title: '高级备份',
@@ -316,8 +338,9 @@ const ZH: Strings = {
   scanExpired: '扫描已超过 5 分钟，数据可能已变化，建议重新扫描',
   exportScanExpired: '扫描已超过 5 分钟，数据可能已变化。本次继续导出当前勾选的集合，扫描后新增的条目不会自动纳入；建议重新扫描后再导出。',
   imported: (applied, skipped, failed) => `已恢复 ${applied} 项 · 跳过 ${skipped} · 失败 ${failed}`,
-  importFailures: lines =>
-    `失败 ${lines.length} 项：${lines.slice(0, 3).join('；')}${lines.length > 3 ? ` …（共 ${lines.length} 项）` : ''}`,
+  importFailures: (count, preview) =>
+    `恢复失败 ${count} 项。${count > preview.length ? `以下显示前 ${preview.length} 项。` : ''}` +
+    (preview.length > 0 ? ` ${preview.join('；')}` : ''),
   failureLine: (item, reason) => `${item}：${reason}`,
   reloadTitle: '需要重载',
   reloadBody:
@@ -326,12 +349,13 @@ const ZH: Strings = {
   reloadNow: '立即重载',
   reloadLater: '稍后',
   noticeDismiss: '确定',
+  noticeDetails: '查看详情',
   modeMerge: '合并',
   modeMissing: '补缺',
   modeOverwrite: '覆盖',
   modeClean: '干净',
   cleanTitle: '干净恢复',
-  confirmOther: count => `还会删除 ${count} 项未识别数据，可能包含同一域名下其他应用的内容。`,
+  confirmOther: count => `删除范围包含 ${count} 项未分类数据，可能包括同一网站下其他游戏或应用的数据。`,
   deleted: count => `已删除 ${count} 项`,
   packageSummary: (game, count) => `包由游戏 ${game} 生成，可恢复 ${count} 项。`,
   tabExport: '备份',
@@ -350,6 +374,8 @@ const ZH: Strings = {
   specBehavior: {
     cover: '覆盖勾选的',
     keep: '只留勾选的',
+    keepIfSelected: '本组有勾选时，只留勾选的',
+    keepOther: '覆盖勾选的，未勾选的默认保留',
     fill: '本机没有才写',
     feats: '合并：取更早、并集、较大',
     union: '并集，以本机顺序为基准',
@@ -367,7 +393,8 @@ const ZH: Strings = {
     lists: '模组顺序、禁用列表',
     imageOrder: '图像包排序',
     decrypt: '解密口令',
-    other: '外部模组数据、其他',
+    externalData: '外部模组数据',
+    other: '其他',
   },
   presetLabel: '范围',
   presetFull: '全量',
@@ -386,19 +413,17 @@ const ZH: Strings = {
   skipCompressedLabel: '跳过已压缩的数据',
   selfRestoreLabel: '可自恢复',
   selfRestoreTip: '备份包可作为模组加载。重新载入游戏后可选择恢复方式。',
-  selfRestoreBlocked: 'ZSTD 档不能提供自恢复包：模组加载器用 JSZip 读包，无法解压 ZSTD（method 93）',
+  selfRestoreBlocked: 'ZSTD 压缩无法生成可自恢复包。请改用标准压缩或无压缩。',
   modpackWrapLabel: 'ModPack 包装',
   modpackWrapTip:
-    '导出时给包套一层 ModPack 容器，使超大自恢复包能正常加载。旧版模组加载器不需要这一层<br>' +
-    'ModLoader ≥ 2.60.0 加载 120 MiB 以上的模组时，完整性校验可能失败，模组被静默丢弃<br>' +
-    '启用后要求 ModLoader ≥ 2.60.0。旧版不能加载 ModPack 模组',
+    '用于加载约 120 MiB 以上的自恢复包。请在恢复时使用 ModLoader 2.60.0 或更新版本。',
   nativeSavesLabel: '备份原生存档',
   nativeSavesTip: '将勾选的存档另存为 .save 文件。解压后可在游戏的存档界面手动导入。高级备份会忽略这些文件。',
-  nativeSavesSkipped: count => `${count} 个原生存档副本未能导出。将指针移到此处可查看详情。`,
-  snapshotWrapTitle: '是否套 ModPack 容器',
+  nativeSavesSkipped: count => `有 ${count} 份原生存档副本未加入备份包。`,
+  snapshotWrapTitle: '是否使用 ModPack 包装？',
   snapshotWrapBody: size =>
-    `这个快照为 ${size}，超过 120 MiB。模组加载器 2.60.0 起，加载这么大的模组时完整性校验失败，模组被静默丢弃。` +
-    '套 ModPack 容器可以避开这个问题。文件仍是 .zip，默认文件名多一段 -modpack。该选项要求模组加载器 2.60.0 或更高版本。',
+    `此快照大小为 ${size}，超过 120 MiB。请使用 ModPack 包装，以便将导出的备份包作为模组加载。` +
+    '恢复时需使用 ModLoader 2.60.0 或更新版本。默认文件名以 -modpack.zip 结尾。',
   snapshotWrapOk: '包装后导出',
   snapshotWrapCancel: '直接导出',
   startRestore: '开始恢复',
@@ -414,17 +439,17 @@ const ZH: Strings = {
   deleteUnclassifiedLabel: '删除未分类数据',
   deleteUnclassifiedTip: '勾选后，干净恢复会删除未选中的「其他」数据。如果你也玩使用相同引擎的其他游戏，请勿勾选。',
   modeNoteMerge: '合并：包内条目按同地址覆盖本机数据。成就、模组顺序与图像包排序按合并处理。本机多出的内容保留。',
-  modeNoteOverwrite: '覆盖：勾选的条目整项按包内数据写入，进度数据不与本机合并。手动存档、模组与解密口令只保留勾选的项，其余本机数据保留。',
+  modeNoteOverwrite: '覆盖：用包内数据替换勾选的条目。手动存档、模组包和解密口令分别按组处理。本组有勾选时，会删除本机在本组中未勾选的条目。',
   modeNoteMissing: '补缺：只写本机没有的条目。成就、模组顺序与图像包排序按合并处理。已有的数据保留。',
-  modeNoteClean: '干净：恢复勾选的数据并删除本机多出的已分类数据。「其他」数据默认保留。',
+  modeNoteClean: '干净：恢复勾选的数据，删除本机未勾选的已分类数据。「其他」数据默认保留。',
   snapshotLocked: '快照是本机的回滚点，不参与恢复：写入会覆盖这台机器已有的回滚点',
   cancelAction: '取消',
   cancelling: '正在取消…',
   okAction: '确定',
   oversizeTitle: '导出可能失败',
-  oversizeBody: (mb, limit) =>
-    `<p>包体积为 ${mb} MB，超过安卓保存插件的安全上限（约 ${limit} MB）。整包导出很可能停在 0 字节，且无法取消。</p>`
-    + '<p>分卷导出会把它放进一个多卷 zip，每卷约 32 MB，逐卷保存；再手动解压分卷包后得到的原包才能用于恢复。</p>',
+  oversizeBody: (size, limit) =>
+    `<p>备份包大小约为 ${size} MiB。整包保存超过 ${limit} MiB 时，可能长时间无响应或留下空文件。建议分卷导出。</p>`
+    + `<p>每卷不超过 ${limit} MiB。保存所有分卷后，将它们放在同一目录，用解压软件打开最后一卷（.zip），解压出可用于恢复的原始备份包。</p>`,
   oversizeSplit: '分卷导出',
   oversizeProceed: '整包导出',
   oversizeCancel: '取消导出',
@@ -461,17 +486,18 @@ const ZH: Strings = {
     'skipped-mod': '已跳过模组',
     'mirror-skipped': '因写入失败未删除以下分类的数据',
     'cookie-unsupported': '旧版备份中的 Cookie 不会恢复',
-    'partial-package': '此备份不完整，下列地址未导出且不会被镜像删除',
+    'partial-package': '此备份不完整。以下条目未加入备份，恢复时会保留本机对应的数据',
   },
-  partialNoAddresses: '此备份不完整，但没有记录跳过的地址。',
+  partialNoAddresses: '此备份不完整，且未记录跳过的条目。',
   restoreCancelled: '已取消。保留取消前已提交的更改。',
   deletableCount: count => `本机会删除 ${count} 项`,
-  hintDeltaDowngrade: count => `带增量段的存档：${count}（本机游戏版本低于 0.5.6.10）`,
+  previewDeletableCount: count => `预计删除本机 ${count} 项`,
+  hintDeltaDowngrade: count => `所选存档中有 ${count} 份需要游戏 0.5.6.10 或更新版本。`,
   hintNewerSave: count => `所选存档中有 ${count} 项可能来自更新的游戏版本。`,
   dependencyWarnings: '模组依赖警告。仍可开始恢复。',
   hintSideloadMod: count => `内置模组或远程模组：${count}（恢复时将被安装为旁加载模组）`,
   hintOrphanData: count => `找不到所属模组的模组数据：${count}`,
-  hintDeltaDowngradeTip: '增量段从游戏 0.5.6.10 起才有。恢复到更低版本时，这些存档打不开。',
+  hintDeltaDowngradeTip: '请将游戏更新到 0.5.6.10 或更新版本后再读取这些存档。',
   hintNewerSaveTip: '当前游戏可能无法读取这些存档。存档缺少版本记录时，按备份生成时的游戏版本判断。',
   hintSideloadModTip: '这些模组由构建注入或来自远程列表，本机存储里没有它们。恢复时会把它们作为旁加载模组写进模组存储；构建里已有同名模组时，会多出一份副本。',
   hintOrphanDataTip: '映射表认识这些数据，但本机没有对应的模组。勾选的条目照常处理；恢复后可能没有模组读取它们。',
@@ -533,6 +559,8 @@ const ZH: Strings = {
   restorePackAppliedDropFailed: '数据已恢复，但未能确认恢复包已卸载。请重试卸载；无需再次恢复。',
   restorePackRetryDrop: '重试卸载',
   restorePackError: message => `失败：${message}（恢复包已保留，可以重试）`,
+  restorePackChangesKept: '已完成的写入和删除会保留，相关变更可能在游戏重载后生效。',
+  restorePackCancelAndRemove: '取消并卸载恢复包',
   restorePackCleanHint: '干净恢复会删除包外的已分类数据，保留未分类数据。',
   packFoundTitle: '检测到自恢复包',
   packFoundBody: name => `「${name}」是备份包，不是普通模组。`,
@@ -649,11 +677,11 @@ const ZH: Strings = {
     bundleModpackMeta: 'ModPack 容器的元数据损坏',
     bundleModpackInner: name => `容器里缺少 ${name}`,
     bundleNotZip: '不是 zip 文件，或中央目录已损坏',
-    bundleZip64: '包是 zip64 归档，本模组暂不支持；请用支持 zip64 的工具重新打包',
+    bundleZip64: '当前版本无法读取 ZIP64。请用标准 ZIP 格式重新打包。如果文件过大，请减少勾选项后重新导出。',
     bundleSplitZip: '这是分卷压缩包。请把所有分卷放在同一目录，用解压软件打开最后一卷（.zip）并解压，再选择解压得到的原始备份包。',
-    bundleNoManifest: '缺少 manifest.json',
+    bundleNoManifest: '所选文件缺少高级备份清单。请选择高级备份导出的备份包。',
     bundleManifestUnreadable: 'manifest.json 无法解压',
-    bundleOpenBudget: (part, kind, limit) => `${part} 超过开包资源上限（${kind}，上限 ${limit}）`,
+    bundleOpenBudget: (part, kind, limit) => `${part} 超过备份包限制${bundleLimitText(kind, limit, 'zh')}。`,
     bundleManifestJson: 'manifest.json 不是合法 JSON',
     bundleApp: '不是本模组生成的包',
     bundleFormat: '包格式版本不匹配',
@@ -671,8 +699,8 @@ const ZH: Strings = {
     // 写入
     dbMissingStores: stores => `缺少仓库 ${stores}`,
     modVerifyFailed: '校验失败：长度或哈希不符',
-    'modDependency.missing': (mod, name, range) => `${mod} 需要 ${name}（${range}），恢复后缺少该依赖。`,
-    'modDependency.disabled': (mod, name, range) => `${mod} 需要 ${name}（${range}），该依赖恢复后将处于禁用状态。`,
+    'modDependency.missing': (mod, name, range) => `${mod} 需要 ${name}（${range}）。按当前选择，恢复后预计缺少此依赖。`,
+    'modDependency.disabled': (mod, name, range) => `${mod} 需要 ${name}（${range}）。按当前选择，恢复后此依赖预计处于禁用状态。`,
     'modDependency.version': (mod, name, range, versions) => `${mod} 需要 ${name}（${range}），预计版本 ${versions} 不符合要求。`,
     'modDependency.unknown': (mod, name, range) => `${mod} 需要 ${name}（${range}），无法确认版本是否符合要求。`,
     modLoaderRejected: 'ModLoader 拒绝写入',
@@ -727,9 +755,9 @@ const ZH: Strings = {
     snapshotMissing: '快照不存在或已损坏',
     snapshotNoScript: '当前环境读不到恢复脚本，因此无法套 ModPack 容器。请以模组方式安装本模组后重试。',
     // 导出 / 恢复包
-    selfPackUnsupported: '包内条目使用了 JSZip 不支持的压缩方式，且未能在模组存储中找到原始字节',
-    selfPackIdentity: '无法验证当前恢复壳的存储身份，已拒绝写入',
-    selfPackTarget: name => `不能覆盖当前恢复壳：${name}`,
+    selfPackUnsupported: '当前游戏无法读取此恢复包。请在「恢复」页选择原始备份包。',
+    selfPackIdentity: '无法确认当前加载的是哪一份恢复包。本次未写入数据。',
+    selfPackTarget: name => `无法覆盖当前加载的恢复包（${name}）。`,
     importNoSource: '没有指定要恢复的包',
     importBusy: '另一项恢复正在进行，请等它完成后再试',
     importSnapshotFailed: reason => `自动快照失败：${reason}`,
@@ -738,7 +766,7 @@ const ZH: Strings = {
     hostDbUnknown: name => `无法确认宿主库名，已停止整库操作（${name}）。请等游戏进入标题画面后再试。`,
     dbNameUnknown: '游戏存档库还没就绪，无法确定干净恢复的删除范围。请等游戏进入标题画面后再试，或改用覆盖模式。',
     modChangedDuringExport: name => `模组 ${name} 在导出过程中被改动，请重新导出`,
-    androidNoSaveDialog: '这个安卓壳没有 save-dialog 插件，因此无法把文件写入设备',
+    androidNoSaveDialog: '当前安卓游戏版本无法保存备份文件。',
     wasmUnavailable: 'WebAssembly 不可用（浏览器已禁用，或被页面策略阻止），因此无法写入 ModPack 容器。请取消勾选 ModPack 包装后重试。',
     zstdUnavailable: '此设备无法运行 WebAssembly，ZSTD 压缩不可用；请改用标准压缩的包',
   },
@@ -761,22 +789,24 @@ const EN: Strings = {
   scanExpired: 'Scan is over 5 minutes old; data may have changed. Rescan recommended',
   exportScanExpired: 'Scan is over 5 minutes old; data may have changed. Continuing with the currently selected set; items added since the scan are not included automatically. Rescan before exporting for an updated list.',
   imported: (applied, skipped, failed) => `Restored ${applied} · skipped ${skipped} · failed ${failed}`,
-  importFailures: lines =>
-    `${lines.length} failed: ${lines.slice(0, 3).join('; ')}${lines.length > 3 ? ` … (${lines.length} total)` : ''}`,
+  importFailures: (count, preview) =>
+    `Could not restore ${count} ${count === 1 ? 'item' : 'items'}.${count > preview.length ? ` Showing the first ${preview.length}.` : ''}` +
+    (preview.length > 0 ? ` ${preview.join('; ')}` : ''),
   failureLine: (item, reason) => `${item}: ${reason}`,
   reloadTitle: 'Reload required',
   reloadBody:
     '<p>This restore changed content that takes effect only on load: mod install, uninstall and disable, load order, or image pack state.</p>'
     + '<p>Reload the page to apply these changes. Without a reload, the game keeps the previous state.</p>',
-  reloadNow: 'Reload now',
+  reloadNow: 'Reload Now',
   reloadLater: 'Later',
   noticeDismiss: 'OK',
+  noticeDetails: 'View Details',
   modeMerge: 'Merge',
   modeMissing: 'Fill',
   modeOverwrite: 'Overwrite',
   modeClean: 'Clean',
-  cleanTitle: 'Clean restore',
-  confirmOther: count => `${count} unrecognized items will also be deleted. They may belong to other apps on the same origin.`,
+  cleanTitle: 'Clean Restore',
+  confirmOther: count => `The deletion includes ${count} unclassified ${count === 1 ? 'item' : 'items'}. Some may belong to other games or apps on the same site.`,
   deleted: count => `Deleted ${count}`,
   packageSummary: (game, count) => `Package from game ${game}, ${count} restorable items.`,
   tabExport: 'Backup',
@@ -795,6 +825,8 @@ const EN: Strings = {
   specBehavior: {
     cover: 'Overwrite the selected',
     keep: 'Keep only the selected',
+    keepIfSelected: 'If any item in this group is selected, keep only the selected items',
+    keepOther: 'Overwrite selected items. Keep unselected items by default',
     fill: 'Write only if missing',
     feats: 'Merge: earlier date, union, larger',
     union: 'Union, local order first',
@@ -812,7 +844,8 @@ const EN: Strings = {
     lists: 'Load order / disabled list',
     imageOrder: 'Image pack order',
     decrypt: 'Decrypt passwords',
-    other: 'Mod data / other',
+    externalData: 'External mod data',
+    other: 'Other',
   },
   presetLabel: 'Scope',
   presetFull: 'Full',
@@ -831,24 +864,22 @@ const EN: Strings = {
   skipCompressedLabel: 'Skip already-compressed data',
   selfRestoreLabel: 'Self-restoring',
   selfRestoreTip: 'Load the backup package as a mod. After reloading the game, choose how to restore it.',
-  selfRestoreBlocked: 'ZSTD cannot make a self-restoring pack. The mod loader reads packs with JSZip, which cannot decode method 93',
-  modpackWrapLabel: 'ModPack wrap',
+  selfRestoreBlocked: 'ZSTD compression cannot create a self-restoring pack. Select standard compression or no compression.',
+  modpackWrapLabel: 'ModPack Wrap',
   modpackWrapTip:
-    'Wraps the pack in a ModPack container on export, so very large self-restoring packs still load. Older mod loaders do not need this layer.<br>' +
-    'ModLoader 2.60.0 and later can fail the integrity check on mods of 120 MiB or more and discard them without a message.<br>' +
-    'This option needs ModLoader 2.60.0 or later. Older versions cannot load ModPack mods.',
+    'Allows self-restoring packs larger than about 120 MiB to load. Use ModLoader 2.60.0 or later when restoring.',
   nativeSavesLabel: 'Back up native saves',
   nativeSavesTip: 'Adds .save files for the selected saves. Extract the files and import them from the game’s Saves menu. Advanced Backup ignores these files.',
-  nativeSavesSkipped: count => `Could not export ${count} native save ${count === 1 ? 'copy' : 'copies'}. Hover here for details.`,
-  snapshotWrapTitle: 'Use a ModPack container?',
+  nativeSavesSkipped: count => `Could not add ${count} native save ${count === 1 ? 'copy' : 'copies'} to the backup.`,
+  snapshotWrapTitle: 'Use ModPack wrapping?',
   snapshotWrapBody: size =>
-    `This snapshot is ${size}, above 120 MiB. Mod loader 2.60.0 and later fails the integrity check on a mod this large and discards it without a message. ` +
-    'A ModPack container avoids that. The file stays .zip, and the name gets a -modpack suffix. It needs mod loader 2.60.0 or later.',
+    `This snapshot is ${size}, above 120 MiB. Use ModPack wrapping to load the exported backup as a mod. ` +
+    'Restoring requires ModLoader 2.60.0 or later. The default file name ends in -modpack.zip.',
   snapshotWrapOk: 'Export Wrapped',
   snapshotWrapCancel: 'Export As Is',
   startRestore: 'Start Restore',
   sourceTitle: 'Source',
-  sourceFile: 'Pick a zip file',
+  sourceFile: 'Pick a ZIP File',
   sourceSnapshot: 'From snapshot',
   sourceNone: 'No package selected',
   sourceLoaded: (name, size) => `${name} · ${size}`,
@@ -859,17 +890,17 @@ const EN: Strings = {
   deleteUnclassifiedLabel: 'Delete Unclassified Data',
   deleteUnclassifiedTip: 'Clean restore deletes unselected items in Other when this option is checked. Leave it unchecked if you also play other games that use the same engine.',
   modeNoteMerge: 'Merge: package items overwrite local values at the same address. Feats, mod order and image pack order are merged. Local-only items stay.',
-  modeNoteOverwrite: 'Overwrite: each selected item is written from the pack, and progress data is not merged. Manual saves, mods and decrypt passwords keep only the selected items. Other local data stays.',
+  modeNoteOverwrite: 'Overwrite replaces selected items with data from the backup. Manual saves, mod packages, and decrypt passwords are handled as separate groups. Selecting any item in one of these groups deletes the unselected local items in that group.',
   modeNoteMissing: 'Fill: writes only the items this machine does not have. Feats, mod order and image pack order are merged. Existing data stays.',
-  modeNoteClean: 'Clean: restores selected items and deletes extra classified data on this machine. Data in Other is kept by default.',
+  modeNoteClean: 'Clean restores selected items and deletes unselected classified data on this device. Data in Other is kept by default.',
   snapshotLocked: 'Snapshots are rollback points for this machine and are never restored. A write would overwrite the points you already have',
   cancelAction: 'Cancel',
   cancelling: 'Cancelling…',
   okAction: 'OK',
   oversizeTitle: 'Export may fail',
-  oversizeBody: (mb, limit) =>
-    `<p>The package is ${mb} MB. The Android save plugin handles about ${limit} MB. A single-file export can stop at 0 bytes, and you cannot cancel it.</p>`
-    + '<p>Split export puts it in a multi-volume zip of about 32 MB per part. Save each part, then extract them manually to get the original package.</p>',
+  oversizeBody: (size, limit) =>
+    `<p>The backup is about ${size} MiB. Saving more than ${limit} MiB as one file may take a long time to respond or leave an empty file. A split export is recommended.</p>`
+    + `<p>Each part is at most ${limit} MiB. Save all parts in the same folder, then open the last part (.zip) in an archive utility and extract the original backup for restore.</p>`,
   oversizeSplit: 'Split Export',
   oversizeProceed: 'Export as One File',
   oversizeCancel: 'Cancel Export',
@@ -906,17 +937,18 @@ const EN: Strings = {
     'skipped-mod': 'Skipped mod',
     'mirror-skipped': 'Deletion was skipped in categories with write failures',
     'cookie-unsupported': 'Cookies from older backups will not be restored',
-    'partial-package': 'This backup is incomplete. These addresses were not exported and will not be deleted by mirroring',
+    'partial-package': 'This backup is incomplete. Restore keeps the local data for these items, which are missing from the backup',
   },
-  partialNoAddresses: 'This backup is incomplete, but it does not list the skipped addresses.',
+  partialNoAddresses: 'This backup is incomplete and does not list the skipped items.',
   restoreCancelled: 'Restore cancelled. Changes committed before cancellation were kept.',
-  deletableCount: count => `${count} items will be deleted here`,
-  hintDeltaDowngrade: count => `Delta saves: ${count} (this game is below 0.5.6.10)`,
+  deletableCount: count => `${count} local ${count === 1 ? 'item' : 'items'} will be deleted`,
+  previewDeletableCount: count => `Expected to delete ${count} local ${count === 1 ? 'item' : 'items'}`,
+  hintDeltaDowngrade: count => `${count} selected ${count === 1 ? 'save requires' : 'saves require'} game version 0.5.6.10 or later.`,
   hintNewerSave: count => `${count} selected save ${count === 1 ? 'item may' : 'items may'} come from a newer game version.`,
   dependencyWarnings: 'Mod dependency warnings. You can still start the restore.',
   hintSideloadMod: count => `Built-in or remote mods: ${count} (installed as sideloaded mods when restored)`,
   hintOrphanData: count => `Mod data with no installed mod: ${count}`,
-  hintDeltaDowngradeTip: 'Delta sections exist since game 0.5.6.10. On an older version these saves cannot be opened.',
+  hintDeltaDowngradeTip: 'Update the game to version 0.5.6.10 or later before loading these saves.',
   hintNewerSaveTip: 'The current game may be unable to load these saves. When a save has no version record, the game version used to create the backup is used for comparison.',
   hintSideloadModTip: 'These mods are injected by the build or come from a remote list, so no storage layer holds them here. A restore writes them into mod storage as sideloaded mods; a built-in mod of the same name gains a duplicate.',
   hintOrphanDataTip: 'The mapping table knows this data, but no matching mod is installed. Selected items are handled as usual, and may have no reader after a restore.',
@@ -976,14 +1008,16 @@ const EN: Strings = {
   restorePackDropped: 'Restore pack removed. It will not prompt again after a reload.',
   restorePackDropFailed: 'Could not confirm removal of the restore pack.',
   restorePackAppliedDropFailed: 'Data was restored, but removal of the restore pack could not be confirmed. Retry removal; there is no need to restore again.',
-  restorePackRetryDrop: 'Retry removal',
+  restorePackRetryDrop: 'Retry Removal',
   restorePackError: message => `Failed: ${message} (the pack is kept, so you can retry)`,
+  restorePackChangesKept: 'Completed writes and deletions are kept. Some changes may take effect after reloading the game.',
+  restorePackCancelAndRemove: 'Cancel and Remove Restore Pack',
   restorePackCleanHint: 'Clean restore deletes classified data outside the pack and keeps unclassified data.',
   packFoundTitle: 'Self-restoring pack detected',
   packFoundBody: name => `"${name}" is a backup pack, not a regular mod.`,
   packFoundRemoved: 'It is removed from the mod list, so it will not prompt before the game starts on the next reload. To restore it, open the Restore tab. That tab shows which data would be deleted before you commit.',
   packFoundKeep: 'It could not be removed from the mod list, so it will still prompt on the next reload. You can also import it from the Restore tab.',
-  packFoundOpen: 'Open restore tab',
+  packFoundOpen: 'Open Restore Tab',
   packFoundDismiss: 'Got it',
   disabledBadge: 'Disabled',
   badgeSettings: 'Settings',
@@ -1094,11 +1128,11 @@ const EN: Strings = {
     bundleModpackMeta: 'The ModPack container metadata is damaged',
     bundleModpackInner: name => `The container is missing ${name}`,
     bundleNotZip: 'Not a zip file, or its central directory is damaged',
-    bundleZip64: 'The pack is a zip64 archive, which this mod does not support. Repack it with a tool that can write standard zip.',
-    bundleSplitZip: 'This is a split archive. Put all parts in the same folder, use an archive utility to open and extract the last part (.zip), then select the extracted backup pack.',
-    bundleNoManifest: 'manifest.json is missing',
+    bundleZip64: 'This version cannot read ZIP64. Repack the file as a standard ZIP. If it is too large, select fewer items and export the backup again.',
+    bundleSplitZip: 'This is a split archive. Put all parts in the same folder. Open the last part (.zip) in an archive utility, extract the original backup, then select the extracted file.',
+    bundleNoManifest: 'The selected file is missing the Advanced Backup manifest. Select a backup exported by Advanced Backup.',
     bundleManifestUnreadable: 'manifest.json could not be extracted',
-    bundleOpenBudget: (part, kind, limit) => `${part} exceeds the package-opening resource limit (${kind}, limit ${limit})`,
+    bundleOpenBudget: (part, kind, limit) => `${part} exceeds a backup package limit${bundleLimitText(kind, limit, 'en')}.`,
     bundleManifestJson: 'manifest.json is not valid JSON',
     bundleApp: 'This pack was not created by this mod',
     bundleFormat: 'The pack format version does not match',
@@ -1116,8 +1150,8 @@ const EN: Strings = {
     // 写入
     dbMissingStores: stores => `Missing object stores: ${stores}`,
     modVerifyFailed: 'Check failed: size or hash does not match',
-    'modDependency.missing': (mod, name, range) => `${mod} requires ${name} (${range}). This dependency will be missing after restore.`,
-    'modDependency.disabled': (mod, name, range) => `${mod} requires ${name} (${range}). This dependency will be disabled after restore.`,
+    'modDependency.missing': (mod, name, range) => `${mod} requires ${name} (${range}). Based on your selection, this dependency is expected to be missing after restore.`,
+    'modDependency.disabled': (mod, name, range) => `${mod} requires ${name} (${range}). Based on your selection, this dependency is expected to be disabled after restore.`,
     'modDependency.version': (mod, name, range, versions) => `${mod} requires ${name} (${range}). The projected version (${versions}) does not meet the requirement.`,
     'modDependency.unknown': (mod, name, range) => `${mod} requires ${name} (${range}). Could not verify the version requirement.`,
     modLoaderRejected: 'ModLoader refused the write',
@@ -1172,9 +1206,9 @@ const EN: Strings = {
     snapshotMissing: 'The snapshot is missing or damaged',
     snapshotNoScript: 'The restore script is not readable here, so a ModPack container cannot be built. Install this mod as a mod, then retry.',
     // 导出 / 恢复包
-    selfPackUnsupported: 'The pack uses a compression method JSZip does not support, and the original bytes were not found in mod storage',
-    selfPackIdentity: 'The stored identity of the running restore pack could not be verified. No data was written.',
-    selfPackTarget: name => `Cannot overwrite the running restore pack: ${name}`,
+    selfPackUnsupported: 'The current game cannot read this restore pack. Select the original backup in the Restore tab.',
+    selfPackIdentity: 'Could not confirm which restore pack is currently loaded. No data was written.',
+    selfPackTarget: name => `Cannot overwrite the currently loaded restore pack (${name}).`,
     importNoSource: 'No package was given to restore',
     importBusy: 'Another restore is already running. Wait for it to finish and try again.',
     importSnapshotFailed: reason => `Automatic snapshot failed: ${reason}`,
@@ -1183,7 +1217,7 @@ const EN: Strings = {
     hostDbUnknown: name => `The host database names are not known. The database operation for ${name} was stopped. Try again from the title screen.`,
     dbNameUnknown: 'The game save database is not ready, so the deletion scope of a clean restore cannot be determined. Wait until the title screen appears and try again, or use overwrite mode.',
     modChangedDuringExport: name => `Mod ${name} changed while the pack was being written. Export again`,
-    androidNoSaveDialog: 'This Android shell has no save-dialog plugin, so the file cannot be written to the device',
+    androidNoSaveDialog: 'This Android version of the game cannot save backup files.',
     wasmUnavailable: 'WebAssembly is unavailable (disabled by the browser, or blocked by page policy), so a ModPack container cannot be written. Clear ModPack wrap and retry.',
     zstdUnavailable: 'This device cannot run WebAssembly, so ZSTD compression is unavailable. Use a pack with standard compression.',
   },

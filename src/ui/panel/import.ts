@@ -270,7 +270,7 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
     if (!plan) return '';
     const parts = [t().packageSummary(plan.bundle.manifest.game, plan.items.length)];
     const deletions = Object.values(forecast()).reduce<number>((sum, value) => sum + (value ?? 0), 0);
-    if (deletions > 0) parts.push(t().deletableCount(deletions));
+    if (deletions > 0) parts.push(t().previewDeletableCount(deletions));
     return parts.join(' ');
   }
 
@@ -475,7 +475,7 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
           onProgress: progress.show,
           confirmDeletions: counts => {
             const deletions = Object.values(counts).reduce<number>((sum, count) => sum + (count ?? 0), 0);
-            // 未识别的数据可能属于同源的其他应用。
+            // 未分类的数据可能属于同源的其他应用。
             const other = counts.other ?? 0;
             return confirmDialog({
               title: MODE_TEXT[currentMode](),
@@ -491,8 +491,8 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
           result.cancelled ? t().restoreCancelled : '',
         ].filter(Boolean).join(' · '));
         if (result.failures.length > 0) {
-          const lines = failureLines(result.failures);
-          notices.show('error', t().importFailures(lines), failureLines(result.failures, result.failures.length).join('\n'));
+          const lines = failureLines(result.failures, result.failures.length);
+          notices.show('error', t().importFailures(result.failed, lines.slice(0, 3)), lines.join('\n'));
         }
         // 自动快照没留成会直接中止（走 catch），能走到这里的只有「没东西可备份」与「旧快照没清掉」
         if (result.snapshotEmpty) notices.show('warn', t().autoSnapshotEmpty);

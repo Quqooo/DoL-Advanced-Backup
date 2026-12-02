@@ -43,8 +43,7 @@ export interface FailureRow {
 }
 
 /**
- * 失败清单最多显示 `limit` 条，限制错误提示的长度。
- * 完整明细由调用方另外拼（悬停提示要全）。
+ * 将失败清单的前 `limit` 项转换为显示文本。
  */
 export function failureLines(
   failures: readonly FailureRow[],

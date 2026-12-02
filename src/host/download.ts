@@ -32,10 +32,10 @@ type OversizeChoice = 'split' | 'whole' | 'cancel';
 
 async function askOversize(blob: Blob): Promise<OversizeChoice> {
   if (blob.size <= ANDROID_SAVE_LIMIT) return 'whole';
-  const mb = (value: number) => Math.round(value / 1024 / 1024);
+  const mib = (value: number) => value / 1024 / 1024;
   const answer = await chooseDialog({
     title: t().oversizeTitle,
-    body: t().oversizeBody(mb(blob.size), mb(ANDROID_SAVE_LIMIT)),
+    body: t().oversizeBody(mib(blob.size).toFixed(1), mib(ANDROID_SAVE_LIMIT)),
     choices: [
       { value: 'split', label: t().oversizeSplit },
       { value: 'whole', label: t().oversizeProceed },

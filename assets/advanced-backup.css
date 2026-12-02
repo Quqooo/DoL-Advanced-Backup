@@ -930,6 +930,20 @@
 	overflow-wrap: anywhere;
 }
 
+.advbk-notice-details {
+	margin-top: 4px;
+}
+
+.advbk-notice-details summary {
+	cursor: pointer;
+}
+
+.advbk-notice-detail {
+	max-height: 25vh;
+	overflow: auto;
+	white-space: pre-wrap;
+}
+
 .advbk-notice .advbk-textlink {
 	/* 不要再加 margin-top：按钮会相对正文下沉，单行时看着不居中 */
 	/* 常驻条的消除入口要看得见：正文色而不是摘要行那种压暗的灰 */

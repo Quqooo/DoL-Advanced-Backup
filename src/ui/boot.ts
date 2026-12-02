@@ -136,8 +136,9 @@ function openDialog(pack: RestorePack): void {
     for (const node of actions.querySelectorAll('button')) node.disabled = locked;
   };
 
-  const fail = (message: string): void => {
-    status.textContent = strings.restorePackError(message);
+  const fail = (message: string, note?: string): void => {
+    const error = strings.restorePackError(message);
+    status.textContent = note ? `${error} ${note}` : error;
     status.setAttribute('style', 'margin:0 0 12px;min-height:18px;color:#d98d87;font-size:12px;');
     lock(false);
   };
@@ -193,9 +194,11 @@ function openDialog(pack: RestorePack): void {
         return;
       }
       if (result.failed > 0) {
-        // 有失败项就留着包，让用户能重试；数据已经写进去的部分下次重载会生效。
         showModes();
-        fail(failureLines(result.failures, result.failures.length, strings).join(' · ') || String(result.failed));
+        fail(
+          failureLines(result.failures, result.failures.length, strings).join(' · ') || String(result.failed),
+          result.applied > 0 || result.deleted > 0 ? strings.restorePackChangesKept : undefined,
+        );
         return;
       }
       if (result.snapshotEmpty) notes.push(strings.autoSnapshotEmpty);
@@ -251,7 +254,7 @@ function openDialog(pack: RestorePack): void {
       });
       actions.appendChild(node);
     }
-    const cancelButton = button(strings.cancelAction, 'cancel');
+    const cancelButton = button(strings.restorePackCancelAndRemove, 'cancel');
     cancelButton.addEventListener('click', () => void cancel());
     actions.appendChild(cancelButton);
     status.textContent = '';

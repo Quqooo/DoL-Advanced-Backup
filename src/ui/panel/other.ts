@@ -6,33 +6,28 @@ import { dom } from './dom';
 import type { TaskGate } from './gate';
 import { MODES, MODE_TEXT } from './modes';
 
-/**
- * 一条细则的行为：短句在词条 `specBehavior` 里，同一句话在多项之间复用。
- * 只列「写」的那一面——「没勾就删」是模式级的规则，写在说明句里。
- */
-type Behavior = 'cover' | 'keep' | 'fill' | 'feats' | 'union' | 'replaceList' | 'mergeOrder' | 'replaceDb';
+type Behavior =
+  | 'cover' | 'keep' | 'keepIfSelected' | 'keepOther'
+  | 'fill' | 'feats' | 'union' | 'replaceList' | 'mergeOrder' | 'replaceDb';
 
 interface SpecRow extends Record<RestoreMode, Behavior> {
   /** 数据项名，键进 `t().specRows` */
   key: string;
 }
 
-/**
- * 四种模式对每类数据的处理。修改恢复语义时同步修改这张表。
- *
- * 干净与覆盖的写入完全一致（干净 = 覆盖 + 勾选之外全删），差别只体现在「只留勾选的」那一列。
- */
+/** 四种模式对每类数据的处理。修改恢复语义时同步修改这张表。 */
 const SPEC: readonly SpecRow[] = [
   { key: 'saves', merge: 'cover', overwrite: 'cover', missing: 'fill', clean: 'keep' },
-  { key: 'manual', merge: 'cover', overwrite: 'keep', missing: 'fill', clean: 'keep' },
+  { key: 'manual', merge: 'cover', overwrite: 'keepIfSelected', missing: 'fill', clean: 'keep' },
   { key: 'feats', merge: 'feats', overwrite: 'cover', missing: 'feats', clean: 'keep' },
   { key: 'story', merge: 'cover', overwrite: 'cover', missing: 'fill', clean: 'keep' },
   { key: 'settings', merge: 'cover', overwrite: 'cover', missing: 'fill', clean: 'keep' },
-  { key: 'mods', merge: 'cover', overwrite: 'keep', missing: 'fill', clean: 'keep' },
+  { key: 'mods', merge: 'cover', overwrite: 'keepIfSelected', missing: 'fill', clean: 'keep' },
   { key: 'lists', merge: 'union', overwrite: 'replaceList', missing: 'union', clean: 'replaceList' },
   { key: 'imageOrder', merge: 'mergeOrder', overwrite: 'replaceDb', missing: 'mergeOrder', clean: 'replaceDb' },
-  { key: 'decrypt', merge: 'cover', overwrite: 'keep', missing: 'fill', clean: 'keep' },
-  { key: 'other', merge: 'cover', overwrite: 'cover', missing: 'fill', clean: 'keep' },
+  { key: 'decrypt', merge: 'cover', overwrite: 'keepIfSelected', missing: 'fill', clean: 'keep' },
+  { key: 'externalData', merge: 'cover', overwrite: 'cover', missing: 'fill', clean: 'keep' },
+  { key: 'other', merge: 'cover', overwrite: 'cover', missing: 'fill', clean: 'keepOther' },
 ];
 
 const LANGS: readonly LangPref[] = ['auto', 'zh', 'en'];
@@ -164,7 +159,7 @@ export function createOtherPane(deps: OtherPaneDeps): { el: HTMLElement } {
     return list.clientWidth >= TABLE_MIN;
   }
 
-  /** 十种数据 × 四种模式：首列数据项，其余四列按 `MODES` 顺序 */
+  /** 首列为数据项，其余四列按 `MODES` 顺序 */
   function specTable(): HTMLTableElement {
     const table = dom('table', 'advbk-spec-table');
     const head = document.createElement('thead');
@@ -194,7 +189,7 @@ export function createOtherPane(deps: OtherPaneDeps): { el: HTMLElement } {
   }
 
   /**
-   * 全量时宽屏排表格、窄屏按模式分四张卡（每张十行「数据项 → 行为」）。
+   * 全量时宽屏排表格、窄屏按模式分四张卡。
    * 筛了某个模式就收成清单，一项一行。
    */
   function renderSpec(): void {

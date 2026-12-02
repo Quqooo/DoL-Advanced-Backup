@@ -17,7 +17,7 @@ export type NoticeLevel = 'warn' | 'error';
 export interface Notices {
   /** 容器：放在动作按钮上方 */
   el: HTMLElement;
-  /** 追加一条；同样的文字不重复堆叠，`detail` 挂在悬停提示上 */
+  /** 追加一条；同样的消息不重复堆叠，详情可展开 */
   show(level: NoticeLevel, text: string, detail?: string): void;
   /** 显示一次异常：用户主动取消走底部提示，其余按错误条 */
   fail(error: unknown): void;
@@ -31,14 +31,23 @@ export function createNotices(): Notices {
   const show = (level: NoticeLevel, text: string, detail?: string): void => {
     if (!text) return;
     // 连续恢复两次同一条错误时不该叠两行
-    const key = `${level}\u0000${text}`;
+    const key = `${level}\u0000${text}\u0000${detail ?? ''}`;
     if (shown.has(key)) return;
     shown.add(key);
 
     const row = dom('div', `advbk-notice advbk-notice-${level}`);
-    row.setAttribute('role', level === 'error' ? 'alert' : 'status');
-    const body = dom('span', 'advbk-notice-text', text);
-    body.title = detail ?? text;
+    const body = dom('div', 'advbk-notice-text');
+    const message = dom('div', '', text);
+    message.setAttribute('role', level === 'error' ? 'alert' : 'status');
+    body.appendChild(message);
+    if (detail) {
+      const disclosure = dom('details', 'advbk-notice-details');
+      disclosure.append(
+        dom('summary', '', t().noticeDetails),
+        dom('div', 'advbk-notice-detail', detail),
+      );
+      body.appendChild(disclosure);
+    }
     const dismiss = dom('button', 'advbk-textlink', t().noticeDismiss);
     dismiss.type = 'button';
     dismiss.addEventListener('click', () => {
