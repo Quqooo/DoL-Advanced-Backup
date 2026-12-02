@@ -14,7 +14,7 @@ import { patchPrefs, readPrefs } from '../../app/prefs';
 import { t } from '../i18n';
 import { describeError, failureLines } from '../error-text';
 import { restoreWarningLines } from '../restore-warnings';
-import { dom } from './dom';
+import { dom, optionWithTip } from './dom';
 import { createNotices, toast } from './feedback';
 import type { TaskGate } from './gate';
 import { createHints } from './hints';
@@ -126,9 +126,6 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
   // 与导出页同构：勾选项排在一个 flex 容器里，窄了按行折，不会挤成一串
   const options = dom('div', 'advbk-options');
 
-  // 干净模式才有的「保留本模组」：(?) 不能放进 <label>，否则点击会被当成选中
-  const keepSelfRow = dom('div', 'advbk-option advbk-option-tip');
-  const keepSelfLabel = dom('label', 'advbk-check');
   const keepSelfBox = document.createElement('input');
   keepSelfBox.type = 'checkbox';
   keepSelfBox.dataset.advbkKeepSelf = '1';
@@ -138,13 +135,16 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
     // 快照库的上锁状态跟着这个开关走：关掉就进删除范围，那一行要跟着解锁
     tree.relock();
   });
-  keepSelfLabel.append(keepSelfBox, dom('span', '', t().keepSelfLabel));
-  const keepSelfTip = document.createElement('span');
-  keepSelfTip.className = 'tooltip-anchor linkBlue';
-  keepSelfTip.textContent = '(?)';
-  keepSelfTip.setAttribute('tooltip', t().keepSelfTip);
-  keepSelfRow.append(keepSelfLabel, document.createTextNode('\u00A0'), keepSelfTip);
+  const keepSelfRow = optionWithTip(keepSelfBox, t().keepSelfLabel, t().keepSelfTip);
   keepSelfRow.hidden = true;
+
+  const deleteUnclassifiedBox = document.createElement('input');
+  deleteUnclassifiedBox.type = 'checkbox';
+  deleteUnclassifiedBox.dataset.advbkDeleteUnclassified = '1';
+  deleteUnclassifiedBox.checked = false;
+  deleteUnclassifiedBox.addEventListener('change', refreshSummary);
+  const deleteUnclassifiedRow = optionWithTip(deleteUnclassifiedBox, t().deleteUnclassifiedLabel, t().deleteUnclassifiedTip);
+  deleteUnclassifiedRow.hidden = true;
 
   const autoRow = dom('label', 'advbk-option advbk-check');
   const autoBox = document.createElement('input');
@@ -154,8 +154,7 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
     patchPrefs({ autoSnapshot: autoBox.checked });
   });
   autoRow.append(autoBox, dom('span', '', t().autoSnapshotLabel));
-  // 自动快照在前、保留本模组在后：前者任何模式都在，后者只在干净与覆盖出现
-  options.append(autoRow, keepSelfRow);
+  options.append(autoRow, keepSelfRow, deleteUnclassifiedRow);
   restoreOptions.appendChild(options);
 
   const actions = dom('div', 'advbk-actions');
@@ -191,6 +190,7 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
     for (const button of modeButtons.values()) button.disabled = locked;
     autoBox.disabled = locked;
     keepSelfBox.disabled = locked;
+    deleteUnclassifiedBox.disabled = locked || plan === null;
   };
   gate.subscribe(syncLocked);
 
@@ -205,6 +205,8 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
     tree.el.hidden = tree.isEmpty();
     // 「保留本模组」只在会删本模组的模式里有意义：干净与覆盖
     keepSelfRow.hidden = !(clean || mode === 'overwrite');
+    deleteUnclassifiedRow.hidden = !clean;
+    if (!clean) deleteUnclassifiedBox.checked = false;
     // 说明讲的是「这个包会做什么」：还没选包时不占版面（`load()` 起点与读包途中都会走到这里）
     modeNote.hidden = plan === null;
     modeNote.textContent = MODE_NOTE[mode]();
@@ -217,7 +219,7 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
   /** 删除预告：跟着模式、勾选与「保留本模组」实时变；合并与补缺不删，返回空对象 */
   function forecast(): Partial<Record<Category, number>> {
     if (!plan) return {};
-    return deletionsOf(plan, tree.selection(), keepSelfBox.checked);
+    return deletionsOf(plan, tree.selection(), keepSelfBox.checked, deleteUnclassifiedBox.checked);
   }
 
   /** 软依赖提示跟着勾选变：只讲后果，不改勾选、不拦恢复 */
@@ -305,6 +307,7 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
 
   function beginSource(id?: number): number {
     activeSourceRun = sourceRun.begin();
+    deleteUnclassifiedBox.checked = false;
     selectSnapshot(id);
     clearSource();
     return activeSourceRun;
@@ -451,9 +454,10 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
     const bundle = plan.bundle;
     // 确认和写入使用点击时的模式与勾选地址。
     const currentMode = mode;
-    // 勾选集就是这次的恢复范围：干净恢复也照它删，四种模式没有第二条通道
+    // 冻结本次选项，使删除确认与实际写入使用同一份选择。
     const selected = [...tree.selection()];
     const keepSelf = keepSelfBox.checked;
+    const deleteUnclassified = currentMode === 'clean' && deleteUnclassifiedBox.checked;
     void (async () => {
       // 从重扫到确认和写入都持有任务锁。
       const release = gate.take('restore');
@@ -466,6 +470,7 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
           mode: currentMode,
           selected,
           keepSelf,
+          deleteUnclassified,
           signal,
           onProgress: progress.show,
           confirmDeletions: counts => {

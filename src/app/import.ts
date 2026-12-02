@@ -40,6 +40,8 @@ export interface ImportRequest {
   selected?: Iterable<string>;
   /** 干净恢复下本模组及其数据是否豁免删除；不给就看偏好（默认豁免） */
   keepSelf?: boolean;
+  /** 干净恢复是否允许删除未勾选的「其他」数据。 */
+  deleteUnclassified?: boolean;
   /** 由恢复包自己发起：包里那份正本要照装 */
   selfPack?: boolean;
   onProgress?: (progress: Progress) => void;
@@ -172,7 +174,7 @@ async function runImport(bundle: Bundle, request: ImportExecution): Promise<Impo
   } : undefined);
   throwIfAborted(request.signal);
   /**
-   * 干净恢复按勾选集镜像整机：扫描不完整时「本机有什么」是未知的，删除边界无从判断。
+   * 干净恢复按勾选集镜像：扫描不完整时无法确定本机数据与删除范围。
    * 其余模式要么不删，要么只删包内那三组——缺失只会少删，不会多删。
    */
   const incomplete = incompleteGroups(scanned);
@@ -190,6 +192,7 @@ async function runImport(bundle: Bundle, request: ImportExecution): Promise<Impo
       ...(request.resolveSelfPackNames ? { resolveSelfPackNames: request.resolveSelfPackNames } : {}),
       ...(request.selected ? { selected: new Set(request.selected) } : {}),
       ...(keepSelf ? {} : { keepSelf: false }),
+      ...(request.deleteUnclassified === true ? { deleteUnclassified: true } : {}),
       scanned,
       ...(request.confirmDeletions ? { confirmDeletions: request.confirmDeletions } : {}),
       onBeforeWrite: async () => {
@@ -262,6 +265,7 @@ export function deletionsOf(
   plan: RestorePlan,
   selected: Iterable<string>,
   keepSelf: boolean,
+  deleteUnclassified = false,
 ): Partial<Record<Category, number>> {
-  return countDeletions(prepareMirror(plan, new Set(selected), keepSelf).candidates);
+  return countDeletions(prepareMirror(plan, new Set(selected), keepSelf, deleteUnclassified).candidates);
 }

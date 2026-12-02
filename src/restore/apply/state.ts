@@ -13,6 +13,8 @@ export interface ApplyInput {
   selfPack?: boolean;
   /** 干净恢复下本模组及其数据是否豁免删除；缺省豁免 */
   keepSelf?: boolean;
+  /** 直接调用且没有冻结名单时，干净恢复是否允许删除未分类数据。 */
+  deleteUnclassified?: boolean;
   /** 正常入口传入同一份用于确认的候选；直接调用时按计划计算。 */
   mirror?: FrozenRestoreMirror;
   /** 0..1 覆盖载入数据块与全部写入；`label` 是当前步骤 */

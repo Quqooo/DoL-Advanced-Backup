@@ -104,6 +104,8 @@ export interface Strings {
   /** 干净 / 覆盖的可选项：本模组及其数据不参与删除 */
   keepSelfLabel: string;
   keepSelfTip: string;
+  deleteUnclassifiedLabel: string;
+  deleteUnclassifiedTip: string;
   /** 四种模式各一句说明：前缀是按钮上的同一个词，冒号后说清这个模式做什么、保留什么 */
   modeNoteMerge: string;
   modeNoteOverwrite: string;
@@ -409,10 +411,12 @@ const ZH: Strings = {
   autoSnapshotLabel: '恢复前创建快照（保留最近 3 份）',
   keepSelfLabel: '保留本模组',
   keepSelfTip: '本模组及其数据不参与删除。包内的同地址条目仍可覆盖它们。',
+  deleteUnclassifiedLabel: '删除未分类数据',
+  deleteUnclassifiedTip: '勾选后，干净恢复会删除未选中的「其他」数据。如果你也玩使用相同引擎的其他游戏，请勿勾选。',
   modeNoteMerge: '合并：包内条目按同地址覆盖本机数据。成就、模组顺序与图像包排序按合并处理。本机多出的内容保留。',
   modeNoteOverwrite: '覆盖：勾选的条目整项按包内数据写入，进度数据不与本机合并。手动存档、模组与解密口令只保留勾选的项，其余本机数据保留。',
   modeNoteMissing: '补缺：只写本机没有的条目。成就、模组顺序与图像包排序按合并处理。已有的数据保留。',
-  modeNoteClean: '干净：只保留包内勾选的数据，其余一律删除，还原到生成这个包时的状态。',
+  modeNoteClean: '干净：恢复勾选的数据并删除本机多出的已分类数据。「其他」数据默认保留。',
   snapshotLocked: '快照是本机的回滚点，不参与恢复：写入会覆盖这台机器已有的回滚点',
   cancelAction: '取消',
   cancelling: '正在取消…',
@@ -529,7 +533,7 @@ const ZH: Strings = {
   restorePackAppliedDropFailed: '数据已恢复，但未能确认恢复包已卸载。请重试卸载；无需再次恢复。',
   restorePackRetryDrop: '重试卸载',
   restorePackError: message => `失败：${message}（恢复包已保留，可以重试）`,
-  restorePackCleanHint: '干净恢复只保留包内的数据，本机多出的一律删除。',
+  restorePackCleanHint: '干净恢复会删除包外的已分类数据，保留未分类数据。',
   packFoundTitle: '检测到自恢复包',
   packFoundBody: name => `「${name}」是备份包，不是普通模组。`,
   packFoundRemoved: '已从模组列表移除，下次重载不会再抢在游戏启动前弹窗。要恢复它，请到「恢复」分页——那里会先算清将删除哪些数据，再由你决定。',
@@ -852,10 +856,12 @@ const EN: Strings = {
   autoSnapshotLabel: 'Keep a rollback point before import (max 3)',
   keepSelfLabel: 'Keep This Mod',
   keepSelfTip: 'This mod and its data are never deleted. Items in the pack at the same address can still overwrite them.',
+  deleteUnclassifiedLabel: 'Delete Unclassified Data',
+  deleteUnclassifiedTip: 'Clean restore deletes unselected items in Other when this option is checked. Leave it unchecked if you also play other games that use the same engine.',
   modeNoteMerge: 'Merge: package items overwrite local values at the same address. Feats, mod order and image pack order are merged. Local-only items stay.',
   modeNoteOverwrite: 'Overwrite: each selected item is written from the pack, and progress data is not merged. Manual saves, mods and decrypt passwords keep only the selected items. Other local data stays.',
   modeNoteMissing: 'Fill: writes only the items this machine does not have. Feats, mod order and image pack order are merged. Existing data stays.',
-  modeNoteClean: 'Clean: keeps only the items you selected from the pack and deletes everything else. The data returns to its state at export time.',
+  modeNoteClean: 'Clean: restores selected items and deletes extra classified data on this machine. Data in Other is kept by default.',
   snapshotLocked: 'Snapshots are rollback points for this machine and are never restored. A write would overwrite the points you already have',
   cancelAction: 'Cancel',
   cancelling: 'Cancelling…',
@@ -972,7 +978,7 @@ const EN: Strings = {
   restorePackAppliedDropFailed: 'Data was restored, but removal of the restore pack could not be confirmed. Retry removal; there is no need to restore again.',
   restorePackRetryDrop: 'Retry removal',
   restorePackError: message => `Failed: ${message} (the pack is kept, so you can retry)`,
-  restorePackCleanHint: 'Clean restore keeps only what the pack contains and deletes everything else on this machine.',
+  restorePackCleanHint: 'Clean restore deletes classified data outside the pack and keeps unclassified data.',
   packFoundTitle: 'Self-restoring pack detected',
   packFoundBody: name => `"${name}" is a backup pack, not a regular mod.`,
   packFoundRemoved: 'It is removed from the mod list, so it will not prompt before the game starts on the next reload. To restore it, open the Restore tab. That tab shows which data would be deleted before you commit.',

@@ -10,7 +10,7 @@ import { patchPrefs, readPrefs } from '../../app/prefs';
 import { probeWasm, gameVersion } from '../../host/env';
 import { currentLang, t } from '../i18n';
 import { describeError, failureLines } from '../error-text';
-import { dom } from './dom';
+import { dom, optionWithTip } from './dom';
 import { createNotices, toast } from './feedback';
 import type { TaskGate } from './gate';
 import { createHints } from './hints';
@@ -27,17 +27,6 @@ export interface ExportPane {
   reload(force?: boolean): void;
   /** 会话里的扫描结果被作废过（切走、导入完、手动重扫）才真的重扫 */
   refreshIfStale(): void;
-}
-
-function optionWithTip(input: HTMLInputElement, text: string, description: string): HTMLDivElement {
-  const row = dom('div', 'advbk-option advbk-option-tip');
-  const label = dom('label', 'advbk-check');
-  label.append(input, dom('span', '', text));
-  // 说明位于 label 外，点击说明不会改变勾选状态。
-  const tip = dom('span', 'tooltip-anchor linkBlue', '(?)');
-  tip.setAttribute('tooltip', description);
-  row.append(label, document.createTextNode('\u00A0'), tip);
-  return row;
 }
 
 export function createExportPane(deps: ExportPaneDeps): ExportPane {

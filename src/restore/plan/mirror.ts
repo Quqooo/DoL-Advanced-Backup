@@ -28,21 +28,23 @@ export const OVERWRITE_MIRROR_GROUPS: readonly string[] = ['saves/manual', 'mods
 /**
  * 删除范围。
  *
- * - `'all'`：干净恢复，整机只留勾选的；
+ * - `'classified'`：干净恢复的默认范围，保留「其他」；
+ * - `'all'`：干净恢复明确勾选删除未分类数据时，范围包含「其他」；
  * - 一组分组名：覆盖模式，只在这些分组里删（且该组至少勾了一条）；
  * - `null`：这次不删任何东西（合并、补缺）。
  *
  * 「整组都没勾 = 这组不存在」就在这里落地：勾选集里一条都没落在这三个分组上时返回 `null`，
  * 用户清空手动存档那一组时，本机的存档槽不会被删除。
  */
-export type MirrorScope = 'all' | ReadonlySet<string> | null;
+export type MirrorScope = 'all' | 'classified' | ReadonlySet<string> | null;
 
 export function mirrorScopeOf(
   mode: RestoreMode,
   items: readonly Item[],
   selected: ReadonlySet<string>,
+  deleteUnclassified = false,
 ): MirrorScope {
-  if (mode === 'clean') return 'all';
+  if (mode === 'clean') return deleteUnclassified ? 'all' : 'classified';
   if (mode !== 'overwrite') return null;
   const active = new Set<string>();
   for (const item of items) {
@@ -55,7 +57,7 @@ export function mirrorScopeOf(
 /**
  * 删除名单：本机有、这次没勾选、又落在删除范围内的条目。
  *
- * 干净恢复的范围是整机；覆盖只有手动存档 / 模组包 / 解密口令三组。
+ * 干净恢复可选是否包含未分类数据。覆盖只有手动存档、模组包与解密口令三组。
  * `keepSelf` 为假时连本模组自己的包与数据也会被删（它们仍可被覆盖）。
  */
 export function mirrorCandidates(
@@ -78,7 +80,8 @@ export function mirrorCandidates(
     // 单列一条而不是只靠 `flags.self`：那个标记由采集器给，删库的判据不该依赖它会一直被设上。
     if (keepSelf && isSnapshotAddr(item.addr)) return false;
     if (keepSelf && (item.flags?.self || (item.kind === 'mod' && item.flags?.modIdentityUnknown))) return false;
-    if (scope !== 'all' && !scope.has(item.group)) return false;
+    if (scope === 'classified' && categoryOfGroup(item.group) === 'other') return false;
+    if (typeof scope !== 'string' && !scope.has(item.group)) return false;
     return true;
   });
 }
@@ -89,8 +92,10 @@ export interface RestoreMirror {
 }
 
 /** 删除候选与勾选范围在执行前确定，确认后不再从本机状态重算。 */
-export function prepareMirror(plan: RestorePlan, selected: ReadonlySet<string>, keepSelf: boolean): RestoreMirror {
-  const scope = mirrorScopeOf(plan.mode, plan.items, selected);
+export function prepareMirror(
+  plan: RestorePlan, selected: ReadonlySet<string>, keepSelf: boolean, deleteUnclassified = false,
+): RestoreMirror {
+  const scope = mirrorScopeOf(plan.mode, plan.items, selected, deleteUnclassified);
   if (scope === null) return { scope, candidates: [] };
   // 跳过条目不在包里，但和勾选地址一样受保护。
   const guarded = new Set([...selected, ...plan.protected]);

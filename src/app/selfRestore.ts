@@ -151,6 +151,7 @@ export function applyRestorePack(
     mode,
     selfPack: true,
     keepSelf: false,
+    deleteUnclassified: false,
     resolveSelfPackNames: async () => {
       try {
         const names = new Set((await matchingStoredCopies(pack.mod)).map(copy => copy.name));

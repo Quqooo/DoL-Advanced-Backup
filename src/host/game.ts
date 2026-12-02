@@ -62,7 +62,7 @@ export async function waitForDbName(timeoutMs = DB_NAME_WAIT_MS, graceMs = DB_NA
 /**
  * 库名是不是从 `idb` 模块取到的（而不是回退到默认名）。
  *
- * 干净恢复要按整机镜像删除，库名不对会把真实库当成「其他库」；调用方据此拒绝上台。
+ * 干净恢复需要识别真实存档库，以避免把它当作普通整库恢复或删除。
  */
 export function dbNameReady(): boolean {
   const api = idbApi();

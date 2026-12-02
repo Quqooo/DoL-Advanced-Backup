@@ -181,7 +181,10 @@ export async function applyPlan(input: ApplyInput): Promise<RestoreReport> {
   throwIfAborted(input.signal);
 
   const keepSelf = input.keepSelf !== false;
-  const frozen = input.mirror ?? await freezeMirror(prepareMirror(input.plan, input.selected, keepSelf), keepSelf, input.signal);
+  const frozen = input.mirror ?? await freezeMirror(
+    prepareMirror(input.plan, input.selected, keepSelf, !input.selfPack && input.deleteUnclassified === true),
+    keepSelf, input.signal,
+  );
   const { scope, candidates, modRemovals } = frozen;
   // 冻结失败的模组也要保留原启用/禁用意图。
   const droppedMods = new Set(

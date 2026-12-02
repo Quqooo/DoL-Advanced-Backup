@@ -26,6 +26,8 @@ export interface RestoreInput {
   selected?: ReadonlySet<string>;
   /** 干净恢复下本模组及其数据是否豁免删除；缺省豁免 */
   keepSelf?: boolean;
+  /** 干净恢复是否允许删除未分类数据，恢复包固定保留。 */
+  deleteUnclassified?: boolean;
   /** 这次恢复由恢复包自己发起：包里那份正本要照装，不按「不覆盖自己」跳过 */
   selfPack?: boolean;
   /** 一次性恢复壳的强身份；进入写入阶段前排除存储中的同一份壳。 */
@@ -60,7 +62,7 @@ export async function restorePackage(input: RestoreInput): Promise<RestoreOutcom
   const selected = input.selected ?? plan.available;
   assertSelectedDbTargets(plan.items, selected);
   const keepSelf = input.keepSelf !== false;
-  const draft = prepareMirror(plan, selected, keepSelf);
+  const draft = prepareMirror(plan, selected, keepSelf, !input.selfPack && input.deleteUnclassified === true);
   progress?.({ phase: 'compare', ratio: 0.45, waiting: true });
   let mirror = await freezeMirror(draft, keepSelf, input.signal);
   if (input.resolveSelfPackNames) {
