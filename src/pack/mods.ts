@@ -96,6 +96,8 @@ export async function planMods(
     items.push({
       name: boot.name ?? name.replace(/\.(modpack|zip)$/i, ''),
       ...(boot.version ? { version: boot.version } : {}),
+      ...(boot.alias?.length ? { alias: boot.alias } : {}),
+      ...(boot.dependenceInfo ? { dependenceInfo: boot.dependenceInfo } : {}),
       ...(boot.nickName ? { nick: boot.nickName } : {}),
       file,
       stored: name,

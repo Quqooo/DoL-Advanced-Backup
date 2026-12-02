@@ -1,6 +1,7 @@
 import { base64ToBytes } from './format';
 import { parseLooseJson } from './json';
 import { readModPackMeta } from './modpack';
+import { modAliasesOf, modDependenciesOf, type ModDependency } from './mod-dependencies';
 import { readZipEntry } from './zipread';
 
 /** boot.json 的双语昵称；有的包直接写成字符串 */
@@ -17,11 +18,7 @@ export interface BootMeta {
   nickName?: BootNick;
   /** 改名兼容：旧名字登记在这里，认模组时与 `name` 同等对待 */
   alias?: string[];
-}
-
-function aliasOf(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((item): item is string => typeof item === 'string' && item !== '');
+  dependenceInfo?: ModDependency[];
 }
 
 function nickOf(value: unknown): BootNick | undefined {
@@ -51,9 +48,13 @@ export async function readBootMeta(value: string | Uint8Array): Promise<BootMeta
     // ModPack 容器里没有 boot.json 的 zip 结构，名字从它自己的元数据来
     const pack = readModPackMeta(bytes);
     if (pack) {
+      const alias = modAliasesOf(pack.alias);
+      const dependenceInfo = modDependenciesOf(pack.dependenceInfo);
       return {
         ...(pack.name ? { name: pack.name } : {}),
         ...(pack.version ? { version: pack.version } : {}),
+        ...(alias.length ? { alias } : {}),
+        ...(dependenceInfo ? { dependenceInfo } : {}),
       };
     }
     const raw = await readZipEntry(bytes, 'boot.json');
@@ -62,13 +63,15 @@ export async function readBootMeta(value: string | Uint8Array): Promise<BootMeta
     const parsed = parseLooseJson(new TextDecoder().decode(raw)) as Record<string, unknown> | null;
     if (!parsed || typeof parsed !== 'object') return null;
     const nickName = nickOf(parsed.nickName);
-    const alias = aliasOf(parsed.alias);
+    const alias = modAliasesOf(parsed.alias);
+    const dependenceInfo = modDependenciesOf(parsed.dependenceInfo);
     return {
       ...(typeof parsed.name === 'string' && parsed.name ? { name: parsed.name } : {}),
       ...(typeof parsed.version === 'string' && parsed.version ? { version: parsed.version } : {}),
       ...(typeof parsed.description === 'string' && parsed.description ? { description: parsed.description } : {}),
       ...(nickName ? { nickName } : {}),
       ...(alias.length > 0 ? { alias } : {}),
+      ...(dependenceInfo ? { dependenceInfo } : {}),
     };
   } catch {
     return null;

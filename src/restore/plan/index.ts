@@ -122,6 +122,7 @@ export async function planRestore(input: {
     localGroups,
     available,
     local,
+    ...(lists ? { modLists: lists } : {}),
     protected: guarded,
     warnings: collectWarnings(bundle, items),
     loadSections,

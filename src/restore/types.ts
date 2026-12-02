@@ -98,6 +98,8 @@ export interface RestorePlan {
   available: Set<string>;
   /** 本机现状（导入时现采）；镜像与删除预告都拿它和勾选集做差 */
   local: Item[] | null;
+  /** 预览时已读取的模组列表。 */
+  modLists?: ModsSection;
   /** 导出时被跳过的地址：不写入，也不参与镜像删除 */
   protected: ReadonlySet<string>;
   warnings: RestoreWarning[];

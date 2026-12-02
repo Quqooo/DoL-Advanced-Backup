@@ -1,4 +1,5 @@
 import { isRecord } from './guards';
+import type { ModDependency } from './mod-dependencies';
 
 export const MANIFEST_APP = 'AdvancedBackup';
 
@@ -54,6 +55,8 @@ export interface ManifestModItem {
   /** boot.json 的 name；缺失时用文件名 */
   name: string;
   version?: string;
+  alias?: string[];
+  dependenceInfo?: ModDependency[];
   /** boot.json 的 nickName；行上第二行要显示它，与导出页一致 */
   nick?: { cn?: string; en?: string };
   /** 包内路径 `mods/<文件名>` */

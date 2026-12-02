@@ -137,6 +137,7 @@ export interface Strings {
    */
   hintDeltaDowngrade: (count: number) => string;
   hintNewerSave: (count: number) => string;
+  dependencyWarnings: string;
   hintSideloadMod: (count: number) => string;
   hintOrphanData: (count: number) => string;
   /** 上面三条提示的悬停说明：讲后果，不给建议 */
@@ -389,10 +390,10 @@ const ZH: Strings = {
     '导出时给包套一层 ModPack 容器，使超大自恢复包能正常加载。旧版模组加载器不需要这一层<br>' +
     'ModLoader ≥ 2.60.0 加载 120 MiB 以上的模组时，完整性校验可能失败，模组被静默丢弃<br>' +
     '启用后要求 ModLoader ≥ 2.60.0。旧版不能加载 ModPack 模组',
-  snapshotWrapTitle: '是否套 ModPack 容器',
   nativeSavesLabel: '备份原生存档',
   nativeSavesTip: '将勾选的存档另存为 .save 文件。解压后可在游戏的存档界面手动导入。高级备份会忽略这些文件。',
   nativeSavesSkipped: count => `${count} 个原生存档副本未能导出。将指针移到此处可查看详情。`,
+  snapshotWrapTitle: '是否套 ModPack 容器',
   snapshotWrapBody: size =>
     `这个快照为 ${size}，超过 120 MiB。模组加载器 2.60.0 起，加载这么大的模组时完整性校验失败，模组被静默丢弃。` +
     '套 ModPack 容器可以避开这个问题。文件仍是 .zip，默认文件名多一段 -modpack。该选项要求模组加载器 2.60.0 或更高版本。',
@@ -463,6 +464,7 @@ const ZH: Strings = {
   deletableCount: count => `本机会删除 ${count} 项`,
   hintDeltaDowngrade: count => `带增量段的存档：${count}（本机游戏版本低于 0.5.6.10）`,
   hintNewerSave: count => `所选存档中有 ${count} 项可能来自更新的游戏版本。`,
+  dependencyWarnings: '模组依赖警告。仍可开始恢复。',
   hintSideloadMod: count => `内置模组或远程模组：${count}（恢复时将被安装为旁加载模组）`,
   hintOrphanData: count => `找不到所属模组的模组数据：${count}`,
   hintDeltaDowngradeTip: '增量段从游戏 0.5.6.10 起才有。恢复到更低版本时，这些存档打不开。',
@@ -665,6 +667,10 @@ const ZH: Strings = {
     // 写入
     dbMissingStores: stores => `缺少仓库 ${stores}`,
     modVerifyFailed: '校验失败：长度或哈希不符',
+    'modDependency.missing': (mod, name, range) => `${mod} 需要 ${name}（${range}），恢复后缺少该依赖。`,
+    'modDependency.disabled': (mod, name, range) => `${mod} 需要 ${name}（${range}），该依赖恢复后将处于禁用状态。`,
+    'modDependency.version': (mod, name, range, versions) => `${mod} 需要 ${name}（${range}），预计版本 ${versions} 不符合要求。`,
+    'modDependency.unknown': (mod, name, range) => `${mod} 需要 ${name}（${range}），无法确认版本是否符合要求。`,
     modLoaderRejected: 'ModLoader 拒绝写入',
     saveUndecodable: '存档数据无法解码',
     saveEmpty: '存档数据为空',
@@ -695,15 +701,15 @@ const ZH: Strings = {
     valueRangeInvalid: path => `视图范围越界：${path}`,
     bundleAddressMismatch: () => '载荷地址与索引不一致或重复',
     packSelectionMissing: name => `选中的条目 ${name} 无法完整打包`,
+    nativeSaveUnavailable: '游戏的原生存档导出功能不可用',
+    nativeSaveInvalid: '无法读取原生导出所需的存档数据',
+    nativeSaveDisallowed: '游戏禁止从该存档所在场景导出',
     saveTransactionFailed: () => '存档与详情事务失败，已回滚',
     legacyWriteFailed: () => '旧式存档写入失败，已补偿恢复原值',
     legacyRollbackFailed: () => '旧式存档写入失败，补偿未完成，请检查存储',
     openDbFailed: name => `无法打开库 ${name}`,
     // 失败清单里的行名：地址原样显示，固定标签走词条
     labelModOrder: '模组排序',
-    nativeSaveUnavailable: '游戏的原生存档导出功能不可用',
-    nativeSaveInvalid: '无法读取原生导出所需的存档数据',
-    nativeSaveDisallowed: '游戏禁止从该存档所在场景导出',
     labelModHidden: '禁用列表',
     labelModEnabled: '启用列表',
     labelSaveDb: '存档库',
@@ -827,15 +833,15 @@ const EN: Strings = {
     'Wraps the pack in a ModPack container on export, so very large self-restoring packs still load. Older mod loaders do not need this layer.<br>' +
     'ModLoader 2.60.0 and later can fail the integrity check on mods of 120 MiB or more and discard them without a message.<br>' +
     'This option needs ModLoader 2.60.0 or later. Older versions cannot load ModPack mods.',
+  nativeSavesLabel: 'Back up native saves',
+  nativeSavesTip: 'Adds .save files for the selected saves. Extract the files and import them from the game’s Saves menu. Advanced Backup ignores these files.',
+  nativeSavesSkipped: count => `Could not export ${count} native save ${count === 1 ? 'copy' : 'copies'}. Hover here for details.`,
   snapshotWrapTitle: 'Use a ModPack container?',
   snapshotWrapBody: size =>
     `This snapshot is ${size}, above 120 MiB. Mod loader 2.60.0 and later fails the integrity check on a mod this large and discards it without a message. ` +
     'A ModPack container avoids that. The file stays .zip, and the name gets a -modpack suffix. It needs mod loader 2.60.0 or later.',
   snapshotWrapOk: 'Export Wrapped',
   snapshotWrapCancel: 'Export As Is',
-  nativeSavesLabel: 'Back up native saves',
-  nativeSavesTip: 'Adds .save files for the selected saves. Extract the files and import them from the game’s Saves menu. Advanced Backup ignores these files.',
-  nativeSavesSkipped: count => `Could not export ${count} native save ${count === 1 ? 'copy' : 'copies'}. Hover here for details.`,
   startRestore: 'Start Restore',
   sourceTitle: 'Source',
   sourceFile: 'Pick a zip file',
@@ -901,6 +907,7 @@ const EN: Strings = {
   deletableCount: count => `${count} items will be deleted here`,
   hintDeltaDowngrade: count => `Delta saves: ${count} (this game is below 0.5.6.10)`,
   hintNewerSave: count => `${count} selected save ${count === 1 ? 'item may' : 'items may'} come from a newer game version.`,
+  dependencyWarnings: 'Mod dependency warnings. You can still start the restore.',
   hintSideloadMod: count => `Built-in or remote mods: ${count} (installed as sideloaded mods when restored)`,
   hintOrphanData: count => `Mod data with no installed mod: ${count}`,
   hintDeltaDowngradeTip: 'Delta sections exist since game 0.5.6.10. On an older version these saves cannot be opened.',
@@ -1103,6 +1110,10 @@ const EN: Strings = {
     // 写入
     dbMissingStores: stores => `Missing object stores: ${stores}`,
     modVerifyFailed: 'Check failed: size or hash does not match',
+    'modDependency.missing': (mod, name, range) => `${mod} requires ${name} (${range}). This dependency will be missing after restore.`,
+    'modDependency.disabled': (mod, name, range) => `${mod} requires ${name} (${range}). This dependency will be disabled after restore.`,
+    'modDependency.version': (mod, name, range, versions) => `${mod} requires ${name} (${range}). The projected version (${versions}) does not meet the requirement.`,
+    'modDependency.unknown': (mod, name, range) => `${mod} requires ${name} (${range}). Could not verify the version requirement.`,
     modLoaderRejected: 'ModLoader refused the write',
     saveUndecodable: 'Save data could not be decoded',
     saveEmpty: 'Save data is empty',
@@ -1133,6 +1144,9 @@ const EN: Strings = {
     valueRangeInvalid: path => `View range out of bounds: ${path}`,
     bundleAddressMismatch: () => 'Payload addresses differ from the index or contain duplicates',
     packSelectionMissing: name => `Selected item ${name} could not be fully packed`,
+    nativeSaveUnavailable: 'The game’s native save export is unavailable',
+    nativeSaveInvalid: 'Could not read the save data needed for native export',
+    nativeSaveDisallowed: 'The game disallows export from the saved passage',
     saveTransactionFailed: () => 'Save and details transaction failed and was rolled back',
     legacyWriteFailed: () => 'Legacy save write failed; original values restored',
     legacyRollbackFailed: () => 'Legacy save write and compensation failed; check storage',
@@ -1144,9 +1158,6 @@ const EN: Strings = {
     labelSaveDb: 'Save database',
     // 快照
     snapshotWriteAborted: 'Writing the snapshot was aborted',
-    nativeSaveUnavailable: 'The game’s native save export is unavailable',
-    nativeSaveInvalid: 'Could not read the save data needed for native export',
-    nativeSaveDisallowed: 'The game disallows export from the saved passage',
     snapshotMetaFailed: 'Could not update the snapshot index',
     snapshotDeleteFailed: 'Could not delete the snapshot',
     snapshotNoSpace: (need, free) => `Not enough space: ${need} MB needed, ${free} MB free`,

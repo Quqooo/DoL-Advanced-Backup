@@ -59,6 +59,9 @@ export interface Item {
   groupSub?: string;
   /** 模组版本，第二行由界面拼 */
   version?: string;
+  modAlias?: string[];
+  /** 本机模组是否来自 IndexedDB，供预览启用列表的影响。 */
+  modInIdb?: boolean;
   /** 模组昵称，按界面语言取 */
   nick?: { cn?: string; en?: string };
   /**

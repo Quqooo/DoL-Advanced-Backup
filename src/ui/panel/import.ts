@@ -5,7 +5,10 @@ import { byteLengthOf, formatBytes, formatDateTime } from '../../core/format';
 import type { MappingTable } from '../../core/mapping';
 import type { Category, RestoreMode } from '../../core/types';
 import type { RestorePlan } from '../../restore/types';
-import { gameVersion } from '../../host/env';
+import { dependencyWarnings } from '../../restore/plan/dependencies';
+import { gameVersion, loaderVersion } from '../../host/env';
+import { dependencyVersionCheck, remoteDependencyMods } from '../../host/modloader';
+import { messageError } from '../../core/error';
 import { confirmDialog } from '../../host/dialog';
 import { patchPrefs, readPrefs } from '../../app/prefs';
 import { t } from '../i18n';
@@ -75,6 +78,13 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
   warningList.style.overflow = 'auto';
   warningList.style.overflowWrap = 'anywhere';
   warningNote.appendChild(warningList);
+  const dependencyNote = dom('div', 'advbk-note advbk-warning');
+  dependencyNote.dataset.advbkDependencyWarnings = '1';
+  dependencyNote.setAttribute('aria-live', 'polite');
+  dependencyNote.hidden = true;
+  const dependencyList = dom('ul', '');
+  dependencyList.style.cssText = warningList.style.cssText;
+  dependencyNote.append(dom('div', '', t().dependencyWarnings), dependencyList);
 
   // 恢复时不写快照库（见 restore/plan/index.ts 的 skipsDb）。它属于本模组的数据，
   // 只有在干净恢复里关掉「保留本模组」才会进删除范围——那时才允许勾选，勾上就是「留着」。
@@ -213,13 +223,26 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
   /** 软依赖提示跟着勾选变：只讲后果，不改勾选、不拦恢复 */
   function renderHints(): void {
     if (!plan) {
+      dependencyNote.hidden = true;
+      dependencyList.replaceChildren();
       hints.render([], []);
       return;
     }
-    hints.render(softWarnings(tree.selection(), plan.items, {
-      gameVersion: gameVersion(),
+    const selected = tree.selection();
+    const game = gameVersion();
+    hints.render(softWarnings(selected, plan.items, {
+      gameVersion: game,
       packGameVersion: plan.bundle.manifest.game,
     }), plan.items);
+    const match = dependencyVersionCheck();
+    const warnings = dependencyWarnings(plan, selected, keepSelfBox.checked, {
+      game, loader: loaderVersion(), selfVersion: __ADVBK_VERSION__,
+      remote: remoteDependencyMods(), ...(match ? { match } : {}),
+    });
+    dependencyList.replaceChildren(...warnings.map(warning => dom('li', '', describeError(messageError(
+      `modDependency.${warning.reason}`, warning.mod, warning.modName, warning.version, warning.versions.join(', '),
+    )))));
+    dependencyNote.hidden = warnings.length === 0;
   }
 
   function refreshSummary(): void {
@@ -500,7 +523,7 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
     })();
   });
 
-  el.append(sourceSection, picker, summary, warningNote, tree.el, modeNote, restoreOptions, hints.el, progress.el, notices.el, actions);
+  el.append(sourceSection, picker, summary, warningNote, tree.el, modeNote, restoreOptions, hints.el, dependencyNote, progress.el, notices.el, actions);
   setMode(mode);
   syncLocked();
   return {

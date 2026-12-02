@@ -1,5 +1,40 @@
 export type ModValue = string | Uint8Array;
 
+export function dependencyVersionCheck(): ((version: string, range: string) => boolean | undefined) | undefined {
+  const utils = (window as any).modUtils;
+  try {
+    const tools = utils?.getSemVerTools?.()
+      ?? utils?.pSC2DataManager?.getDependenceChecker?.()?.getInfiniteSemVerApi?.();
+    if (!tools) return undefined;
+    return (version, range) => {
+      try {
+        const parsed = tools.parseVersion(version).version;
+        const limits = tools.parseRange(range);
+        return parsed.version.length && limits.length ? tools.satisfies(parsed, limits) : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** 远程模组由宿主加载，与本地存储中的备份条目无关。 */
+export function remoteDependencyMods(): { name: string; alias?: unknown; version?: string }[] {
+  try {
+    const utils = (window as any).modUtils;
+    const loader = utils?.getModLoader?.() ?? utils?.pSC2DataManager?.getModLoader?.();
+    const entries: any[] = loader?.getModCacheByFromType?.('Remote') ?? [];
+    return entries.flatMap(entry => {
+      const boot = entry.mod?.bootJson;
+      return typeof boot?.name === 'string' ? [{ name: boot.name, alias: boot.alias, version: boot.version }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
 function controller(): any {
   return (window as any).modModLoadController;
 }

@@ -25,6 +25,8 @@ const HEADER = BLOCK + 8 * 3;
 export interface ModPackMeta {
   name?: string;
   version?: string;
+  alias?: unknown;
+  dependenceInfo?: unknown;
   /** 文件数据是否加密（`.modpack.crypt`） */
   encrypted: boolean;
 }
@@ -185,17 +187,17 @@ function recordOf(value: unknown): Record<string, number> | null {
   return { b, e, l };
 }
 
-/** 未加密时读取内嵌的 boot.json，版本号只存在这里 */
-function versionFromBootJson(bytes: Uint8Array, meta: Record<string, unknown>, dataStart: number): string | undefined {
+/** 未加密时读取内嵌的 boot.json。 */
+function bootJsonOf(bytes: Uint8Array, meta: Record<string, unknown>, dataStart: number): Record<string, unknown> | undefined {
   const blockSize = typeof meta.blockSize === 'number' && meta.blockSize > 0 ? meta.blockSize : BLOCK;
   const file = recordOf(meta.bootJsonFile);
   if (!file) return undefined;
   const from = dataStart + file.b * blockSize;
   const to = from + file.l;
   if (from < 0 || to > bytes.length || file.l <= 0) return undefined;
-  const parsed = parseLooseJson(decoder.decode(bytes.subarray(from, to))) as { version?: unknown } | null;
+  const parsed = parseLooseJson(decoder.decode(bytes.subarray(from, to))) as Record<string, unknown> | null;
   if (!parsed || typeof parsed !== 'object') return undefined;
-  return typeof parsed.version === 'string' && parsed.version ? parsed.version : undefined;
+  return parsed;
 }
 
 export function isModPack(bytes: Uint8Array): boolean {
@@ -458,10 +460,13 @@ export function readModPackMeta(bytes: Uint8Array): ModPackMeta | null {
     const name = typeof meta.name === 'string' && meta.name ? meta.name : undefined;
     const encrypted = Boolean(meta.cryptoInfo && typeof meta.cryptoInfo === 'object'
       && Object.keys(meta.cryptoInfo as Record<string, unknown>).length > 0);
-    const version = encrypted ? undefined : versionFromBootJson(bytes, meta, dataStart);
+    const boot = encrypted ? undefined : bootJsonOf(bytes, meta, dataStart);
+    const version = typeof boot?.version === 'string' ? boot.version : undefined;
     return {
       ...(name ? { name } : {}),
       ...(version ? { version } : {}),
+      ...(boot?.alias !== undefined ? { alias: boot.alias } : {}),
+      ...(boot?.dependenceInfo !== undefined ? { dependenceInfo: boot.dependenceInfo } : {}),
       encrypted,
     };
   } catch {
