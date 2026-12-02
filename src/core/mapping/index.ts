@@ -156,8 +156,8 @@ export function mappingForPack(entries: readonly MappingEntry[], local = list())
 }
 
 /** 按身份取一批条目：导出时据此写包内映射表 */
-export function entriesOfMods(mods: Iterable<string>): MappingEntry[] {
-  const out: MappingEntry[] = [];
+export function entriesOfMods(mods: Iterable<string>): ResolvedEntry[] {
+  const out: ResolvedEntry[] = [];
   for (const mod of new Set(mods)) {
     const entry = byMod(mod);
     if (entry) out.push(entry);

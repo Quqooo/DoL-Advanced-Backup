@@ -1,6 +1,6 @@
 import { messageError, throwIfAborted } from '../core/error';
 import { groupOf } from '../core/group';
-import { entriesOfMods, list as mappingList, type MappingEntry } from '../core/mapping';
+import { entriesOfMods, list as mappingList, type MappingEntry, type Rule } from '../core/mapping';
 import { packMappingOf } from '../core/mapping/pack';
 import { readBootMeta } from '../core/bootmeta';
 import { RESTORE_MOD_NAME, SELF_PACK_INNER } from '../core/constants';
@@ -15,6 +15,7 @@ import { concatChunks, type ByteSink } from '../core/sink';
 import { injectedValues } from '../host/modloader';
 import { imagePackKeys } from '../store/modkeys';
 import { openModReader } from '../store/mods';
+import { tText } from '../ui/i18n';
 import { BlobTable } from './blob';
 import { encodeChunks, encodeEntry, encodeStream } from './codec';
 import { planMods, assertModUnchanged, readMod, type ModPlan } from './mods';
@@ -44,7 +45,18 @@ export function mappingEntriesOf(selected: ReadonlySet<string>): MappingEntry[] 
     const group = groupOf(addr, ctx);
     if (group?.startsWith('moddata/')) mods.add(group.slice('moddata/'.length));
   }
-  return entriesOfMods(mods);
+  const localizeRules = (rules: Rule[] | undefined): Rule[] | undefined =>
+    rules?.map(rule => typeof rule === 'string' || rule instanceof RegExp || !rule.badge
+      ? rule
+      : { ...rule, badge: tText(rule.badge) });
+
+  return entriesOfMods(mods).map(entry => entry.source === 'builtin' ? {
+    ...entry,
+    label: typeof entry.label === 'string' ? tText(entry.label) : entry.label,
+    keys: localizeRules(entry.keys),
+    sessionKeys: localizeRules(entry.sessionKeys),
+    dbs: localizeRules(entry.dbs),
+  } : entry);
 }
 
 export function packName(at: Date, suffix = ''): string {
