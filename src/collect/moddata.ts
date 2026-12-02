@@ -3,7 +3,7 @@ import { modMatches, type BootMeta } from '../core/bootmeta';
 import { keyBytes } from '../core/format';
 import { groupOfKnown } from '../core/group';
 import type { Item, ItemFlags, ItemKindId } from '../core/item';
-import { list as mappingList, matchesRule, selfEntry, type MappingEntry } from '../core/mapping';
+import { list as mappingList, matchesRule, ownersOf, selfEntry, type MappingChannel, type MappingEntry } from '../core/mapping';
 import { databases } from '../store/idb';
 import { measureDatabase } from '../store/idb/dump';
 import { readKey } from '../store/local';
@@ -45,15 +45,24 @@ export const modDataCollector: Collector = {
     for (const entry of mappingList()) {
       const keys = pick(local, entry.keys);
       const sessionHits = pick(session, entry.sessionKeys);
-      const dbs = entry.dbs?.length ? dbNames.filter(name => entry.dbs!.some(rule => matchesRule(rule, name))) : [];
+      const dbs = pick(dbNames, entry.dbs).filter(name => !taken.has(idbAddr(name)));
       if (!keys.length && !sessionHits.length && !dbs.length) continue;
 
       const installed = installedNameOf(entry, metas);
-      const base: ItemFlags = {
-        ...(self?.mod === entry.mod ? { self: true } : {}),
-        ...(installed ? {} : { orphan: true }),
+      const ownership = (channel: MappingChannel, name: string): Pick<Item, 'flags' | 'groupSub'> => {
+        // 首条映射决定分组，共用地址的其他映射也能证明有模组在使用数据。
+        const owner = installed ?? ownersOf(channel, name)
+          .map(candidate => installedNameOf(candidate, metas))
+          .find(Boolean);
+        const flags: ItemFlags = {
+          ...(self?.mod === entry.mod ? { self: true } : {}),
+          ...(owner ? {} : { orphan: true }),
+        };
+        return {
+          ...(owner ? { groupSub: owner } : {}),
+          ...(Object.keys(flags).length > 0 ? { flags } : {}),
+        };
       };
-      const flags = Object.keys(base).length > 0 ? base : undefined;
 
       // 静态键（成就、设置、安全开关）归各自的分组，映射表抢不走
       const stored: readonly (readonly [ItemKindId, string])[] = [
@@ -72,8 +81,7 @@ export const modDataCollector: Collector = {
           kind,
           group,
           bytes: keyBytes(entryKey, value),
-          ...(installed ? { groupSub: installed } : {}),
-          ...(flags ? { flags } : {}),
+          ...ownership(kind === 'ss' ? 'sessionKey' : 'key', entryKey),
         });
       }
 
@@ -81,10 +89,7 @@ export const modDataCollector: Collector = {
       for (const [index, name] of dbs.entries()) {
         const addr = idbAddr(name);
         if (!groupOfKnown(addr, ctx.group).startsWith('moddata/')) continue;
-        add(measuredDbItem(addr, ctx, measured[index], {
-          ...(installed ? { groupSub: installed } : {}),
-          ...(flags ? { flags } : {}),
-        }));
+        add(measuredDbItem(addr, ctx, measured[index], ownership('db', name)));
       }
     }
 

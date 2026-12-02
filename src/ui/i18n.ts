@@ -227,6 +227,8 @@ export interface Strings {
   disabledBadge: string;
   /** 本模组自己的键与库：标签写用途，不写「自身」 */
   badgeSettings: string;
+  badgeAppearanceSettings: string;
+  badgeCustomImages: string;
   badgeSnapshot: string;
   badgeCloudSave: string;
   badgePetSpots: string;
@@ -570,6 +572,8 @@ const ZH: Strings = {
   packFoundDismiss: '知道了',
   disabledBadge: '已禁用',
   badgeSettings: '设置',
+  badgeAppearanceSettings: '外观设置',
+  badgeCustomImages: '自定义图片',
   badgeSnapshot: '快照库',
   badgeCloudSave: '云存档面板',
   badgePetSpots: '宠物位置',
@@ -603,7 +607,7 @@ const ZH: Strings = {
   badgeConfigMemory: '设置与记忆',
   badgeImageCache: '插画缓存',
   badgeFurniture: '家具素材',
-  badgeNpcModels: 'NPC 模型',
+  badgeNpcModels: 'NPC 图片与音效',
   badgeAccount: '账号与服务器',
   badgeWorldSave: '世界存档',
   badgeTradeSeq: '交易序号',
@@ -1021,6 +1025,8 @@ const EN: Strings = {
   packFoundDismiss: 'Got it',
   disabledBadge: 'Disabled',
   badgeSettings: 'Settings',
+  badgeAppearanceSettings: 'Appearance settings',
+  badgeCustomImages: 'Custom images',
   badgeSnapshot: 'Snapshots',
   badgeCloudSave: 'Cloud saves',
   badgePetSpots: 'Pet spots',
@@ -1054,7 +1060,7 @@ const EN: Strings = {
   badgeConfigMemory: 'Settings & memory',
   badgeImageCache: 'Image cache',
   badgeFurniture: 'Furniture assets',
-  badgeNpcModels: 'NPC models',
+  badgeNpcModels: 'NPC images and sounds',
   badgeAccount: 'Account & server',
   badgeWorldSave: 'World save',
   badgeTradeSeq: 'Trade sequence',

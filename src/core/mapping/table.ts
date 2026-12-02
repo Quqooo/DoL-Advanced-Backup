@@ -192,19 +192,21 @@ export const MAPPING: readonly MappingEntry[] = [
     label: 'mapWovenRealmUi',
     dbs: [{ match: 'WovenRealmUIAddonAssets', badge: 'badgeFurniture' }],
   },
-  {
-    // 作者把版本号写进 boot.json 的 name（`v1-自定义npc模型`），别名才是跨版本的稳定标识；
-    // 分组第二行显示的仍是实际装的那份的 name。配置一个键，模型图片按 id 存进自建库
-    mod: 'customNpcModel',
+  // 新旧版本共用设置键和数据库。旧映射排在首位，保持现有分组名称。
+  ...['customNpcModel', 'npcm', 'V2.1-自定义npc模型'].map(mod => ({
+    mod,
     label: 'mapNpcModel',
     keys: [{ match: 'NPCModel_cfg_v2', badge: 'badgeSettings' }],
     dbs: [{ match: 'NPCModelDB', badge: 'badgeNpcModels' }],
-  },
+  })),
   {
-    // 只有设置一个键，键名带结构版本号（`.v1`），按前缀列才不会在换版时失配
     mod: 'MapleLantern',
     label: 'mapMapleLantern',
-    keys: [{ match: prefix('MapleLantern.settings.'), badge: 'badgeSettings' }],
+    keys: [
+      { match: prefix('MapleLantern.settings.'), badge: 'badgeSettings' },
+      { match: 'MapleLanternDossier.settings.v1', badge: 'badgeAppearanceSettings' },
+    ],
+    dbs: [{ match: 'MapleLanternDossier.assets.v1', badge: 'badgeCustomImages' }],
   },
   {
     // 联机扩展：账号、世界存档与界面状态全在 localStorage，没有自建库。
