@@ -814,9 +814,12 @@
 
 .advbk-progress {
 	display: grid;
-	grid-template-columns: minmax(0, auto) minmax(80px, 1fr) auto;
+	grid-template-columns: minmax(0, 1fr) 4.5ch auto;
+	grid-template-areas:
+		"label value cancel"
+		"track track cancel";
 	align-items: center;
-	gap: 10px;
+	column-gap: 10px;
 	/* 在按钮上方：上下留白交给相邻块自身的 margin，这里不再加 */
 	margin: 0 12px;
 	padding: 9px 11px;
@@ -827,28 +830,27 @@
 	font-size: 12px;
 }
 
-.advbk-progress-text {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-	column-gap: 8px;
-}
-
-.advbk-progress-label,
-.advbk-progress-item {
+.advbk-progress-label {
+	grid-area: label;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
 .advbk-progress-value {
+	grid-area: value;
 	font-variant-numeric: tabular-nums;
+	text-align: right;
+	white-space: nowrap;
 }
 
-.advbk-progress-item {
-	grid-column: 1 / -1;
+.advbk-progress > button {
+	grid-area: cancel;
 }
 
 .advbk-progress-track {
+	grid-area: track;
+	margin-top: 6px;
 	position: relative;
 	overflow: hidden;
 	height: 5px;
@@ -1238,19 +1240,7 @@
 	}
 
 	.advbk-progress {
-		grid-template-columns: minmax(0, 1fr) auto;
-	}
-
-	.advbk-progress-text {
-		grid-area: 1 / 1;
-	}
-
-	.advbk-progress-track {
-		grid-area: 2 / 1;
-	}
-
-	.advbk-progress > button {
-		grid-area: 1 / 2 / span 2;
+		column-gap: 6px;
 	}
 
 	.advbk-subtabs,

@@ -15,7 +15,7 @@ export interface ProgressBar {
 }
 
 function progressDescription(info: Progress, strings: Strings): string {
-  const { detail, context } = info;
+  const { detail, context, label } = info;
   let amount = '';
   if (detail?.unit === 'bytes') {
     amount = detail.total === undefined
@@ -26,25 +26,20 @@ function progressDescription(info: Progress, strings: Strings): string {
   } else if (detail?.unit === 'items') {
     amount = strings.progressItems(detail.done, detail.total);
   }
-  return [context && context !== info.phase && strings.phaseText(context), strings.phaseText(info.phase), amount]
+  return [context && context !== info.phase && strings.phaseText(context), strings.phaseText(info.phase), amount, label]
     .filter(Boolean).join(' · ');
 }
 
 export function progressLabel(info: Progress, strings: Strings = t()): string {
-  const description = progressDescription(info, strings);
-  return strings.progressText(info.label ? `${description} · ${info.label}` : description, Math.floor(info.ratio * 100));
+  return strings.progressText(progressDescription(info, strings), Math.floor(info.ratio * 100));
 }
 
 /** 阶段进度 + 取消：进度只是提示，真正的取消点在管线里的检查 */
 export function createProgress(): ProgressBar {
   const el = dom('div', 'advbk-progress');
   el.hidden = true;
-  const text = dom('div', 'advbk-progress-text');
   const description = dom('span', 'advbk-progress-label');
   const value = dom('span', 'advbk-progress-value');
-  const item = dom('span', 'advbk-progress-item');
-  item.hidden = true;
-  text.append(description, value, item);
   const track = dom('div', 'advbk-progress-track');
   track.setAttribute('role', 'progressbar');
   const fill = dom('div', 'advbk-progress-fill');
@@ -52,7 +47,7 @@ export function createProgress(): ProgressBar {
   const cancel = dom('button', 'link-internal macro-button', t().cancelAction);
   cancel.type = 'button';
   cancel.dataset.advbkCancel = '1';
-  el.append(text, track, cancel);
+  el.append(description, value, track, cancel);
 
   let controller: AbortController | null = null;
   let releaseUnload: (() => void) | null = null;
@@ -75,13 +70,11 @@ export function createProgress(): ProgressBar {
     update(t().cancelling);
   });
 
-  const update = (label: string, ratio?: number, current = ''): void => {
-    if (description.textContent !== label || item.textContent !== current) {
+  const update = (label: string, ratio?: number): void => {
+    if (description.textContent !== label) {
       description.textContent = label;
-      item.textContent = current;
-      item.hidden = !current;
-      text.title = current ? `${label} · ${current}` : label;
-      track.setAttribute('aria-label', text.title);
+      description.title = label;
+      track.setAttribute('aria-label', label);
     }
     if (ratio !== undefined && Number.isFinite(ratio)) {
       const bounded = Math.min(1, Math.max(0, ratio));
@@ -117,7 +110,7 @@ export function createProgress(): ProgressBar {
         frame = 0;
         if (!pending) return;
         track.classList.toggle('advbk-progress-waiting', pending.waiting === true);
-        update(progressDescription(pending, t()), pending.ratio, pending.label);
+        update(progressDescription(pending, t()), pending.ratio);
         pending = null;
       });
     },
