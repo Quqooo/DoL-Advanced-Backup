@@ -2,7 +2,7 @@
 
 # Advanced Backup
 
-Full backup and restore for [Degrees of Lewdity](https://gitgud.io/Vrelnir/degrees-of-lewdity): pack game data, mod packs and load order, and external mod data into one zip, then restore it as-is.
+Backup and restore for [Degrees of Lewdity](https://gitgud.io/Vrelnir/degrees-of-lewdity). Export selected game saves, settings, mod packages, load order, and supported mod data to a ZIP backup.
 
 - Requires: ModLoader >= 2.1.0
 - Target version: DoL 0.5.12.13 (follows the latest localized build)
@@ -11,7 +11,9 @@ Full backup and restore for [Degrees of Lewdity](https://gitgud.io/Vrelnir/degre
 
 > [!Warning]
 >
-> This mod does not guarantee absolutely lossless data. Backup and restore read and write browser storage directly, so a change in the game's storage layout, an interrupted restore, or a bug in this mod can all leave incomplete data. Export important saves with the game's own export function as well!
+> A backup or restore may be incomplete if a game update changes how the game stores data or if the mod encounters an error. A restore may overwrite or delete local data. If a restore is interrupted, completed changes may remain in effect.
+>
+> Use the game's built-in save export to keep a separate file for any important save.
 
 ## Features
 
@@ -24,8 +26,8 @@ The mod adds an `Advanced Backup` tab to the Saves window.
 Lists the data on this machine as a grouped tree. Four check presets make selection quick, and you can also check
 items freely to set the backup scope. The result is a `.zip` containing the selected data.
 
-Values that cannot be encoded losslessly (`CryptoKey`, `FileList`, `ImageBitmap`, functions, `Symbol`, and similar)
-trigger a prompt; you can skip them and continue the export.
+If selected data contains an unsupported value such as a `CryptoKey`, `FileList`, `ImageBitmap`, function, or `Symbol`,
+the mod asks whether to skip the affected item and continue or cancel the export.
 
 - Groups: Game Data (saves / feats / settings), Mod Loader (mod packs / order / state / image packs), external mod data, other
 - Presets: **Full** / **Standard** / **Mods** / **Custom**
@@ -50,7 +52,8 @@ Four restore modes are available: `Merge`, `Overwrite`, `Fill` and `Clean`. Thei
 | Mod order, disabled list | Union, local order first | Replace with the pack's copy | Union, local order first | Replace with the pack's copy |
 | Image pack order | Merge arrays, local order first | Replace the record with the pack's copy | Merge arrays, local order first | Replace the record with the pack's copy |
 | Decrypt passwords | Overwrite the selected | Keep only the selected | Write only if missing | Keep only the selected |
-| External mod data, other | Overwrite the selected | Overwrite the selected | Write only if missing | Keep only the selected |
+| External mod data | Overwrite the selected | Overwrite the selected | Write only if missing | Keep only the selected |
+| Other | Overwrite the selected | Overwrite the selected | Write only if missing | Overwrite selected items. Keep unselected items by default |
 
 ### Snapshots
 
