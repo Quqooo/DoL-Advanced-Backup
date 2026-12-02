@@ -1,4 +1,4 @@
-import { abortError, isAbort, messageError, messageOf, throwIfAborted } from '../core/error';
+import { isAbort, messageError, messageOf, throwIfAborted } from '../core/error';
 import type { Category, RestoreMode } from '../core/types';
 import type { Item } from '../core/item';
 import { base64ToBytes } from '../core/format';
@@ -6,7 +6,7 @@ import type { Progress } from '../core/progress';
 import { gameVersion } from '../host/env';
 import { dbName, dbNameReady, waitForDbName } from '../host/game';
 import { summarize } from '../restore/report';
-import { restorePackage } from '../restore';
+import { restorePackage, type RestoreInput } from '../restore';
 import type { RestoreFailure, RestorePlan } from '../restore/types';
 import type { MappingTable } from '../core/mapping';
 import { openBundle, type Bundle } from '../restore/bundle';
@@ -91,7 +91,7 @@ export async function inspectPackage(
 
 type ImportExecution = Omit<ImportRequest, 'source' | 'bytes'> & {
   /** 面板按执行扫描的差集确认。编程接口直接执行，不弹对话框。 */
-  confirmDeletions?: (deletions: Readonly<Partial<Record<Category, number>>>) => Promise<boolean>;
+  confirmDeletions?: RestoreInput['confirmDeletions'];
   resolveSelfPackNames?: () => Promise<ReadonlySet<string>>;
 };
 
@@ -191,9 +191,8 @@ async function runImport(bundle: Bundle, request: ImportExecution): Promise<Impo
       ...(request.selected ? { selected: new Set(request.selected) } : {}),
       ...(keepSelf ? {} : { keepSelf: false }),
       scanned,
-      onBeforeWrite: async (_plan, deletions) => {
-        if (request.confirmDeletions && Object.keys(deletions).length > 0
-          && !(await request.confirmDeletions(deletions))) throw abortError();
+      ...(request.confirmDeletions ? { confirmDeletions: request.confirmDeletions } : {}),
+      onBeforeWrite: async () => {
         throwIfAborted(request.signal);
         // 恢复包自己跑恢复时不建回滚点：它是一次性的壳，恢复完就卸载自己，没有界面能用上这份快照；
         // 包里若带着快照库，随后的写入还会把它冲掉（`skipsDb` 的 selfPack 例外）。

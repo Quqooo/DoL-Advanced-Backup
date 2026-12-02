@@ -9,7 +9,7 @@ import { decodeEntry } from '../pack/codec';
 import { sha256Hex } from '../pack/blob';
 import { BundleBudgetExceeded, decodeOpeningEntry, openBundle, openLimits, openingEntryLimits, type Bundle } from '../restore/bundle';
 import { boundedHandleNames, bundleOfZip, isZipBundleUnreadable, readHandleEntry } from '../restore/zipbundle';
-import { importBundle, type ImportBundleRequest, type ImportResult } from './import';
+import { importBundle, type ImportResult } from './import';
 import { findStoredPacks, identifyStoredPack, removeStoredPackCopies, type StoredPackIdentity } from './packStore';
 
 /**
@@ -142,18 +142,15 @@ export async function loadRestorePack(mod: SelfMod | null = selfMod()): Promise<
   };
 }
 
-type SelfRestoreActions = Pick<Required<ImportBundleRequest>, 'confirmDeletions'> & {
-  onProgress?: (progress: Progress) => void;
-};
-
-export function applyRestorePack(pack: RestorePack, mode: RestoreMode, actions: SelfRestoreActions): Promise<ImportResult> {
+export function applyRestorePack(
+  pack: RestorePack, mode: RestoreMode, onProgress?: (progress: Progress) => void,
+): Promise<ImportResult> {
   // 正本与它的数据照常装入；只有当前一次性恢复壳的存储地址不能被写入或镜像删除。
   return importBundle({
     bundle: pack.bundle,
     mode,
     selfPack: true,
     keepSelf: false,
-    confirmDeletions: actions.confirmDeletions,
     resolveSelfPackNames: async () => {
       try {
         const names = new Set((await matchingStoredCopies(pack.mod)).map(copy => copy.name));
@@ -163,7 +160,7 @@ export function applyRestorePack(pack: RestorePack, mode: RestoreMode, actions: 
       }
       throw messageError('selfPackIdentity');
     },
-    ...(actions.onProgress ? { onProgress: actions.onProgress } : {}),
+    ...(onProgress ? { onProgress } : {}),
   });
 }
 

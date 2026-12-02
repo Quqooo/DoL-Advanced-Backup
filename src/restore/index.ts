@@ -1,5 +1,5 @@
 import { parseAddr } from '../core/address';
-import { messageError, throwIfAborted } from '../core/error';
+import { abortError, messageError, throwIfAborted } from '../core/error';
 import type { Item } from '../core/item';
 import { verifySectionIndex } from './plan/sections';
 import type { Category, RestoreMode } from '../core/types';
@@ -31,7 +31,9 @@ export interface RestoreInput {
   resolveSelfPackNames?: () => Promise<ReadonlySet<string>>;
   /** 本机现状：删除预告与镜像都靠它做差集 */
   scanned?: { items: Item[] } | null;
-  /** 用本次执行的删除候选确认后，再创建自动快照。 */
+  /** 用本次执行的候选确认删除范围，取消时不再读取分区载荷。 */
+  confirmDeletions?: (deletions: Readonly<Partial<Record<Category, number>>>) => Promise<boolean>;
+  /** 解包及结构检查完成后，创建自动快照。 */
   onBeforeWrite?: (plan: RestorePlan, deletions: Readonly<Partial<Record<Category, number>>>) => Promise<void>;
   /** `compare` 覆盖解包与比对，`apply` 覆盖载入数据块与全部写入 */
   onProgress?: (progress: { phase: 'compare' | 'apply'; ratio: number; label?: string }) => void;
@@ -57,12 +59,6 @@ export async function restorePackage(input: RestoreInput): Promise<RestoreOutcom
   throwIfAborted(input.signal);
   const selected = input.selected ?? plan.available;
   assertSelectedDbTargets(plan.items, selected);
-  // 要写了才解包：树早在选包时就建好了，这一段只服务写入
-  plan.sections = await plan.loadSections(
-    progress ? (ratio: number) => progress({ phase: 'compare', ratio: 0.05 + ratio * 0.95 }) : undefined,
-  );
-  verifySectionIndex(bundle, plan.sections);
-  throwIfAborted(input.signal);
   const keepSelf = input.keepSelf !== false;
   const draft = prepareMirror(plan, selected, keepSelf);
   let mirror = await freezeMirror(draft, keepSelf, input.signal);
@@ -94,7 +90,18 @@ export async function restorePackage(input: RestoreInput): Promise<RestoreOutcom
       };
     }
   }
-  await input.onBeforeWrite?.(plan, countDeletions(mirror.candidates));
+  throwIfAborted(input.signal);
+  const deletions = countDeletions(mirror.candidates);
+  if (input.confirmDeletions && mirror.candidates.length > 0 && !await input.confirmDeletions(deletions)) {
+    throw abortError();
+  }
+  throwIfAborted(input.signal);
+  plan.sections = await plan.loadSections(
+    progress ? (ratio: number) => progress({ phase: 'compare', ratio: 0.05 + ratio * 0.95 }) : undefined,
+  );
+  verifySectionIndex(bundle, plan.sections);
+  throwIfAborted(input.signal);
+  await input.onBeforeWrite?.(plan, deletions);
   throwIfAborted(input.signal);
   const report = await applyPlan({
     plan,

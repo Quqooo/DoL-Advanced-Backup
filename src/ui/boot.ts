@@ -1,6 +1,6 @@
 import { applyRestorePack, dropRestorePack, loadRestorePack, type RestorePack } from '../app/selfRestore';
 import { isAbort } from '../core/error';
-import type { Category, RestoreMode } from '../core/types';
+import type { RestoreMode } from '../core/types';
 import { holdUnload } from '../host/unload';
 import type { SelfMod } from '../host/self';
 import { collectPackageWarnings } from '../restore/plan/warnings';
@@ -151,25 +151,6 @@ function openDialog(pack: RestorePack): void {
     actions.appendChild(reload);
   };
 
-  function askDeletions(counts: Readonly<Partial<Record<Category, number>>>): Promise<boolean> {
-    const total = Object.values(counts).reduce<number>((sum, count) => sum + (count ?? 0), 0);
-    const other = counts.other ?? 0;
-    return new Promise(resolve => {
-      const decide = (approved: boolean): void => {
-        lock(true);
-        if (approved) status.textContent = strings.restorePackWorking;
-        resolve(approved);
-      };
-      const confirm = button(strings.startRestore, 'delete-confirm', true);
-      confirm.addEventListener('click', () => decide(true));
-      const back = button(strings.cancelAction, 'cancel');
-      back.addEventListener('click', () => decide(false));
-      actions.replaceChildren(confirm, back);
-      status.textContent = [strings.deletableCount(total), other > 0 ? strings.confirmOther(other) : ''].filter(Boolean).join(' ');
-      status.setAttribute('style', 'margin:0 0 12px;min-height:18px;color:#d8b46a;font-size:12px;');
-    });
-  }
-
   async function uninstallAfterRestore(notes: string[]): Promise<void> {
     lock(true);
     const releaseUnload = holdUnload();
@@ -201,11 +182,8 @@ function openDialog(pack: RestorePack): void {
     const releaseUnload = holdUnload();
     const notes: string[] = [];
     try {
-      const result = await applyRestorePack(pack, mode, {
-        confirmDeletions: askDeletions,
-        onProgress: info => {
-          status.textContent = `${strings.restorePackWorking} ${Math.round(info.ratio * 100)}%`;
-        },
+      const result = await applyRestorePack(pack, mode, info => {
+        status.textContent = `${strings.restorePackWorking} ${Math.round(info.ratio * 100)}%`;
       });
       if (result.cancelled) {
         showModes();
@@ -242,7 +220,7 @@ function openDialog(pack: RestorePack): void {
     overlay.remove();
   }
 
-  /** 干净恢复先说明模式，实际差集由执行前的通用确认处理。 */
+  /** 干净恢复在启动前确认模式。 */
   function confirmClean(): void {
     const confirm = button(strings.cleanTitle, 'clean-confirm', true);
     confirm.addEventListener('click', () => void run('clean'));
