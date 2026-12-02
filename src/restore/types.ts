@@ -2,6 +2,7 @@ import type { MessageError } from '../core/error';
 import type { Category, RestoreMode } from '../core/types';
 import type { Item } from '../core/item';
 import type { MappingTable } from '../core/mapping';
+import type { ProgressMeter } from '../core/progress';
 import type { IndexSpec } from '../store/idb';
 import type { ImagePackLayout } from '../store/modkeys';
 import type { Bundle } from './bundle';
@@ -84,7 +85,7 @@ export interface RestorePlan {
    * 读四段分区并缓存。树已经用索引建好了，这一趟只为写入准备数据，
    * 因此发生在用户按下「开始恢复」之后，不拖慢选包时的预览。
    */
-  loadSections(onProgress?: (ratio: number) => void): Promise<PackageSections>;
+  loadSections(onProgress?: (info: ProgressMeter) => void): Promise<PackageSections>;
   /** 包内条目；分组已按本次计划的显示映射重算 */
   items: Item[];
   /** 本次计划的显示映射：供恢复树查分组标题与角标。 */

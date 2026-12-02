@@ -1,6 +1,7 @@
 import { slotOfAddr } from '../../core/address';
-import { messageError } from '../../core/error';
+import { messageError, throwIfAborted } from '../../core/error';
 import type { Item } from '../../core/item';
+import { progressPause } from '../../core/progress';
 import { createDecoder } from '../../pack/decode';
 import {
   readLegacy,
@@ -27,8 +28,13 @@ export async function applySaves(state: ApplyState): Promise<void> {
   const applied: Item[] = [];
 
   let seen = 0;
+  const pause = progressPause();
   for (const item of items) {
-    state.tick?.(++seen / items.length);
+    state.tick?.(0.75 * seen / items.length, item.label ?? item.addr, { unit: 'items', done: seen, total: items.length });
+    seen++;
+    const nextFrame = pause();
+    if (nextFrame) await nextFrame;
+    throwIfAborted(state.signal);
     const slot = slotOfAddr(item.addr);
     if (slot === null) {
       bump(state.report, item, 'skipped');
@@ -57,6 +63,8 @@ export async function applySaves(state: ApplyState): Promise<void> {
   }
 
   if (writes.length === 0) return;
+  state.tick?.(0.75, undefined, { unit: 'items', done: writes.length, total: items.length }, true);
+  throwIfAborted(state.signal);
   try {
     const mode = state.plan.mode;
     const written = await writeSaves(writes, detailWrites, mode === 'missing', {

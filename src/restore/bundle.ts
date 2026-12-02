@@ -32,13 +32,15 @@ function fail(code: BundleErrorCode, id: string, ...params: MessageParam[]): nev
 }
 
 /** 来源包：zip 或快照里那份 STORE 的 zip，结构完全一致 */
+export type ReadProgress = (bytes: number) => void;
+
 export interface Bundle {
   manifest: Manifest;
   /** 包内实际存在的条目名；恢复分区以清单为准。 */
   names: Set<string>;
   has(path: string): boolean;
-  read(path: string): Promise<Uint8Array>;
-  readJson<T>(path: string): Promise<T>;
+  read(path: string, onRead?: ReadProgress): Promise<Uint8Array>;
+  readJson<T>(path: string, onRead?: ReadProgress): Promise<T>;
   /** Blob ZIP 的分区读取返回独占的 JSON，其他来源不走单库复用。 */
   ownsParsedSections?: true;
   /** 复用已打开的包时，单次执行结束即可释放旧格式的整库缓存。 */
@@ -77,16 +79,16 @@ export const decodeOpeningEntry: EntryDecoder = async (data, method, size) => {
  * 小条目已经解过，后续读复用结果，不为预算重复解压。
  */
 export async function preloadMapping(
-  names: ReadonlySet<string>, read: (path: string) => Promise<Uint8Array>,
-): Promise<(path: string) => Promise<Uint8Array>> {
+  names: ReadonlySet<string>, read: Bundle['read'],
+): Promise<Bundle['read']> {
   const path = 'mapping.json';
   if (!names.has(path)) return read;
   try {
     const bytes = await read(path);
-    return name => name === path ? Promise.resolve(bytes.slice()) : read(name);
+    return (name, onRead) => name === path ? Promise.resolve(bytes.slice()) : read(name, onRead);
   } catch (error) {
     if (error instanceof BundleBudgetExceeded) throw error;
-    return name => name === path ? Promise.reject(error) : read(name);
+    return (name, onRead) => name === path ? Promise.reject(error) : read(name, onRead);
   }
 }
 
@@ -97,15 +99,15 @@ export async function preloadMapping(
 export function bundleOf(
   manifest: Manifest,
   names: Set<string>,
-  read: (path: string) => Promise<Uint8Array>,
+  read: Bundle['read'],
 ): Bundle {
   return {
     manifest,
     names,
     has: path => names.has(path),
     read,
-    readJson: async <T>(path: string): Promise<T> => {
-      const data = await read(path);
+    readJson: async <T>(path: string, onRead?: ReadProgress): Promise<T> => {
+      const data = await read(path, onRead);
       try {
         return parseJson(decoder.decode(data)) as T;
       } catch {
@@ -319,10 +321,11 @@ export async function openBundle(source: Uint8Array | Blob, overrides?: Partial<
   if (names.size === 0 || names.size !== zip.entries.length) fail('zip', 'bundleNotZip');
   if (!names.has('manifest.json')) fail('manifest', 'bundleNoManifest');
 
-  const readZip = async (path: string): Promise<Uint8Array | null> => {
+  const readZip = async (path: string, onRead?: ReadProgress): Promise<Uint8Array | null> => {
     const entryLimits = openingEntryLimits(path, limits);
     try {
-      return await zip.read(path, entryLimits ? decodeOpeningEntry : decodeEntry, entryLimits);
+      return await zip.read(path, entryLimits ? decodeOpeningEntry
+        : onRead ? (data, method, size) => decodeEntry(data, method, size, onRead) : decodeEntry, entryLimits);
     } catch (error) {
       if (error instanceof ZipBudgetExceeded) throw new BundleBudgetExceeded(error.subject, error.kind, error.limit);
       if (error instanceof ZipEntryCorrupt) fail('verify', 'bundleCrcMismatch', path);
@@ -339,10 +342,10 @@ export async function openBundle(source: Uint8Array | Blob, overrides?: Partial<
    * v1/v2 的 idb.json 只缓存这一份。v3 按库逐条读，不能把所有库一并压在内存里。
    */
   let idbBytes: Uint8Array | null = null;
-  const read = async (path: string): Promise<Uint8Array> => {
+  const read: Bundle['read'] = async (path, onRead) => {
     if (path === 'manifest.json') return raw.slice();
     if (path === 'idb.json' && idbBytes) return idbBytes;
-    const data = await readZip(path);
+    const data = await readZip(path, onRead);
     if (!data) fail('entry', 'bundleMissingEntry', path);
     if (path === 'idb.json') idbBytes = data;
     return data;

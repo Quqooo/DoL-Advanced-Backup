@@ -3,6 +3,7 @@ import { messageError, throwIfAborted } from '../core/error';
 import { deleteSnapshot, listSnapshots } from '../store/snapshots';
 import { createSnapshot, incompleteGroups, isSnapshotItem, type SnapshotMeta } from './index';
 import { AUTO_KEEP } from '../core/constants';
+import type { Progress } from '../core/progress';
 
 export { AUTO_KEEP } from '../core/constants';
 
@@ -14,6 +15,7 @@ export interface AutoSnapshotInput {
   /** 用户确认跳过无法无损编码的条目时给 `skip` */
   onUnsupported?: 'abort' | 'skip';
   signal?: AbortSignal;
+  onProgress?: (info: Progress) => void;
 }
 
 export interface AutoSnapshotResult {
@@ -41,6 +43,7 @@ export async function autoSnapshot(input: AutoSnapshotInput): Promise<AutoSnapsh
     mod: input.mod,
     ...(input.onUnsupported ? { onUnsupported: input.onUnsupported } : {}),
     ...(input.signal ? { signal: input.signal } : {}),
+    ...(input.onProgress ? { onProgress: input.onProgress } : {}),
   });
   try {
     if (!input.signal?.aborted) await trimAuto(input.keep ?? AUTO_KEEP, input.signal);

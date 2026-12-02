@@ -1,6 +1,7 @@
 import { parseJson } from '../../core/json';
 import { hasOwn, isRecord } from '../../core/guards';
 import { messageError } from '../../core/error';
+import type { ProgressMeter } from '../../core/progress';
 import {
   extract,
   findValueStart,
@@ -9,7 +10,7 @@ import {
   splitArray,
   type JsonRange,
 } from '../../core/jsonscan';
-import { BundleError, sectionDirectory, type Bundle } from '../bundle';
+import { BundleError, sectionDirectory, type Bundle, type ReadProgress } from '../bundle';
 import type {
   DbSection,
   DbStoreSection,
@@ -58,8 +59,10 @@ function isModsSection(value: unknown): value is ModsSection {
   return isRecord(value) && isModList(value.order) && isModList(value.hidden);
 }
 
-async function readValidated<T>(bundle: Bundle, file: string, accepts: (value: unknown) => value is T): Promise<T> {
-  const value = await bundle.readJson<unknown>(file);
+async function readValidated<T>(
+  bundle: Bundle, file: string, accepts: (value: unknown) => value is T, onRead?: ReadProgress,
+): Promise<T> {
+  const value = await bundle.readJson<unknown>(file, onRead);
   if (!accepts(value)) invalidSection(file);
   return value;
 }
@@ -93,8 +96,8 @@ function parseSlice<T>(bytes: Uint8Array, range: JsonRange, strip: JsonRange): T
  * 写入时 `applyDbs` 会从 `idb.json` 的字节里逐库切片解析，解析后即丢弃。这里再建一份
  * 完整对象图，会使整库在内存中保留两份。计划阶段不读取它，只有 `loadSections` 使用。
  */
-async function readIdbSkeleton(bundle: Bundle, file: string): Promise<IdbSection> {
-  const bytes = await bundle.read(file);
+async function readIdbSkeleton(bundle: Bundle, file: string, onRead?: ReadProgress): Promise<IdbSection> {
+  const bytes = await bundle.read(file, onRead);
   const range = jsonRange(bytes);
   const dbsStart = findValueStart(bytes, range, 'dbs');
   // 扫描器假定起点是方括号，不能把 null 或对象当成数组。
@@ -144,30 +147,35 @@ type SectionKey = 'keys' | 'saves' | 'idb' | 'mods';
  */
 export async function readSections(
   bundle: Bundle,
-  onProgress?: (ratio: number) => void,
+  onProgress?: (info: ProgressMeter) => void,
 ): Promise<PackageSections> {
   const sections: PackageSections = {};
   const { singles } = sectionDirectory(bundle.manifest);
-  const weights: [SectionKey, number][] = [['keys', 5], ['saves', 15], ['idb', 70], ['mods', 10]];
-  const present = weights.flatMap(([key, weight]) => {
+  const keys: readonly SectionKey[] = ['keys', 'saves', 'idb', 'mods'];
+  const present = keys.flatMap(key => {
     const section = singles.get(key);
-    return section ? [{ key, file: section.file, weight }] : [];
+    return section ? [{ key, file: section.file, bytes: section.bytes, weight: Math.max(1, section.bytes) }] : [];
   });
   // v3 只恢复整库时这里一个文件都不读：直接报完成，不把进度条留在起点
-  if (present.length === 0) onProgress?.(1);
+  if (present.length === 0) onProgress?.({ ratio: 1 });
   const total = present.reduce((sum, { weight }) => sum + weight, 0);
   let done = 0;
 
-  for (const { key, file, weight } of present) {
-    if (key === 'keys') sections.keys = await readValidated(bundle, file, isKeysSection);
-    else if (key === 'saves') sections.saves = await readValidated(bundle, file, isSavesSection);
-    else if (key === 'idb') sections.idb = await readIdbSkeleton(bundle, file);
+  for (const { key, file, bytes, weight } of present) {
+    onProgress?.({ ratio: done / total, label: file, waiting: true });
+    const onRead: ReadProgress | undefined = onProgress && bytes > 0 ? read => onProgress({
+      ratio: (done + weight * 0.88 * Math.min(1, read / bytes)) / total, label: file,
+      detail: { unit: 'bytes', done: Math.min(read, bytes), total: bytes }, waiting: read >= bytes,
+    }) : undefined;
+    if (key === 'keys') sections.keys = await readValidated(bundle, file, isKeysSection, onRead);
+    else if (key === 'saves') sections.saves = await readValidated(bundle, file, isSavesSection, onRead);
+    else if (key === 'idb') sections.idb = await readIdbSkeleton(bundle, file, onRead);
     else {
       const mods = await readModsSection(bundle);
       if (mods) sections.mods = mods;
     }
     done += weight;
-    onProgress?.(done / total);
+    onProgress?.({ ratio: done / total, label: file });
   }
   verifySectionIndex(bundle, sections);
   return sections;

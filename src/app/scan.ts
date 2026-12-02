@@ -52,7 +52,9 @@ export function scanBusy(): boolean {
  * 首次点开分页才调用；之后复用会话里的结果。
  * force = 用户在树上点「重新扫描」：另起一轮，旧轮结果作废。
  */
-export async function scan(force = false, onBatch?: ScanBatch): Promise<ScanResult> {
+export async function scan(
+  force = false, onBatch?: ScanBatch, onProgress?: (done: number, total: number) => void,
+): Promise<ScanResult> {
   // 游戏可能用 `idb.init(name)` 换过库名：每次扫描前对一次，store 不必自己碰宿主
   useGameDb(dbName(), dbNameReady());
   const state = session();
@@ -88,6 +90,8 @@ export async function scan(force = false, onBatch?: ScanBatch): Promise<ScanResu
     if (job.stale) return;
     parts.push(items);
     for (const listener of listeners) listener(items);
+  }, (done, total) => {
+    if (!job.stale) onProgress?.(done, total);
   })
     .then(result => {
       if (job.stale) return result;

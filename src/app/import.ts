@@ -2,7 +2,7 @@ import { isAbort, messageError, messageOf, throwIfAborted } from '../core/error'
 import type { Category, RestoreMode } from '../core/types';
 import type { Item } from '../core/item';
 import { base64ToBytes } from '../core/format';
-import type { Progress } from '../core/progress';
+import { inProgressRange, type Progress } from '../core/progress';
 import { gameVersion } from '../host/env';
 import { dbName, dbNameReady, waitForDbName } from '../host/game';
 import { summarize } from '../restore/report';
@@ -23,16 +23,10 @@ import { resetScan } from './session';
 
 const VERSION = __ADVBK_VERSION__;
 
-/**
- * 各阶段在整条恢复流程里的区间。按实测分：解包与比对要解压整库（1.5–2 s），
- * 写入要解 150 MB 再逐库落盘，扫描与自动快照各占一小段。
- */
 const BAND = {
   open: [0, 0.05],
   scan: [0.05, 0.14],
-  compare: [0.14, 0.42],
-  snapshot: [0.42, 0.55],
-  apply: [0.55, 1],
+  compare: [0.14, 0.22],
 } as const;
 
 export interface ImportRequest {
@@ -125,7 +119,7 @@ export async function importPackage(request: ImportRequest): Promise<ImportResul
   const source = request.source ?? request.bytes;
   if (!source) throw messageError('importNoSource');
   return exclusiveImport(async () => {
-    request.onProgress?.({ phase: 'open', ratio: BAND.open[0] });
+    request.onProgress?.({ phase: 'open', ratio: BAND.open[0], waiting: true });
     const bundle = await openBundle(source);
     request.onProgress?.({ phase: 'open', ratio: BAND.open[1] });
     return runImport(bundle, request);
@@ -133,8 +127,13 @@ export async function importPackage(request: ImportRequest): Promise<ImportResul
 }
 
 /** 自动快照遇到不支持的类型时先问用户：跳过会留下不完整的回滚点 */
-async function autoSnapshotWithChoice(scanned: Awaited<ReturnType<typeof scan>>, signal?: AbortSignal): Promise<Awaited<ReturnType<typeof autoSnapshot>>> {
-  const input = { scanned, game: gameVersion(), mod: VERSION, ...(signal ? { signal } : {}) };
+async function autoSnapshotWithChoice(
+  scanned: Awaited<ReturnType<typeof scan>>, signal?: AbortSignal, onProgress?: (info: Progress) => void,
+): Promise<Awaited<ReturnType<typeof autoSnapshot>>> {
+  const input = {
+    scanned, game: gameVersion(), mod: VERSION,
+    ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}),
+  };
   try {
     return await autoSnapshot(input);
   } catch (error) {
@@ -147,8 +146,10 @@ async function autoSnapshotWithChoice(scanned: Awaited<ReturnType<typeof scan>>,
 }
 
 async function runImport(bundle: Bundle, request: ImportExecution): Promise<ImportResult> {
+  const emit = (info: Progress): void => request.onProgress?.(info);
   // 恢复包在 inject_early 阶段就跑到这里，`idb.init(Story.domId)` 可能还没执行：
   // 先等库名定下来，否则扫描的跳过名单与写入目标都会落在占位库上
+  emit({ phase: 'scan', ratio: BAND.scan[0], waiting: true });
   await waitForDbName();
   useGameDb(dbName(), dbNameReady());
   const prefs = readPrefs();
@@ -160,17 +161,16 @@ async function runImport(bundle: Bundle, request: ImportExecution): Promise<Impo
   }
   // 干净恢复的「保留本模组」：调用方没指定就跟随偏好（默认开）
   const keepSelf = request.keepSelf ?? prefs.keepSelf;
-  const emit = (phase: Progress['phase'], ratio: number, label?: string): void => {
-    request.onProgress?.({ phase, ratio, ...(label ? { label } : {}) });
-  };
-  /** 把某一段内部的 0..1 摊到整条流程的区间上 */
-  const at = (band: readonly [number, number], ratio: number): number =>
-    band[0] + (band[1] - band[0]) * Math.min(1, Math.max(0, ratio));
+  const snapshotEnabled = !request.selfPack && prefs.autoSnapshot;
+  const unpackEnd = bundle.manifest.format >= 3 ? 0.28 : 0.4;
+  const snapshotEnd = snapshotEnabled ? unpackEnd + 0.2 : unpackEnd;
 
   // 归属与镜像都按地址算，拿旧扫描会漏掉刚出现的键
-  emit('scan', BAND.scan[0]);
-  const scanned = await scan(true);
-  emit('scan', BAND.scan[1]);
+  const scanned = await scan(true, undefined, request.onProgress ? (done, total) => {
+    emit(inProgressRange({ phase: 'scan', ratio: done / total, waiting: done < total,
+      detail: { unit: 'items', done, total } }, ...BAND.scan));
+  } : undefined);
+  throwIfAborted(request.signal);
   /**
    * 干净恢复按勾选集镜像整机：扫描不完整时「本机有什么」是未知的，删除边界无从判断。
    * 其余模式要么不删，要么只删包内那三组——缺失只会少删，不会多删。
@@ -196,11 +196,16 @@ async function runImport(bundle: Bundle, request: ImportExecution): Promise<Impo
         throwIfAborted(request.signal);
         // 恢复包自己跑恢复时不建回滚点：它是一次性的壳，恢复完就卸载自己，没有界面能用上这份快照；
         // 包里若带着快照库，随后的写入还会把它冲掉（`skipsDb` 的 selfPack 例外）。
-        if (request.selfPack) return;
-        emit('snapshot', BAND.snapshot[0]);
-        if (!prefs.autoSnapshot) return;
+        if (!snapshotEnabled) return;
+        emit({ phase: 'snapshot', ratio: unpackEnd, waiting: true });
+        let snapshotRatio = unpackEnd;
         try {
-          const snap = await autoSnapshotWithChoice(scanned, request.signal);
+          const snap = await autoSnapshotWithChoice(scanned, request.signal, request.onProgress ? info => {
+            const event = inProgressRange(info, unpackEnd, snapshotEnd);
+            // 用户确认跳过后可从头重做快照，整体进度仍保持单调。
+            snapshotRatio = Math.max(snapshotRatio, event.ratio);
+            emit({ ...event, ratio: snapshotRatio, context: 'snapshot' });
+          } : undefined);
           // 扫描为空只是没有可备份的内容；恢复照常，界面提示一次
           if (snap.meta === null) snapshotEmpty = true;
           if (snap.trimError) snapshotTrimFailed = snap.trimError;
@@ -208,18 +213,15 @@ async function runImport(bundle: Bundle, request: ImportExecution): Promise<Impo
           if (isAbort(error)) throw error;
           // 留不下回滚点就不动手：四种模式一致。干净恢复会删数据，其它模式也会覆盖本机内容
           throw messageError('importSnapshotFailed', error instanceof Error ? error : messageOf(error));
-        } finally {
-          emit('snapshot', BAND.snapshot[1]);
         }
+        emit({ phase: 'snapshot', ratio: snapshotEnd });
       },
       onProgress: progress => {
         // applySaves 先写完所有选中槽位，其后任何取消点都可能已经留下部分写入
-        if (progress.phase === 'apply') writing = true;
-        emit(
-          progress.phase,
-          at(progress.phase === 'compare' ? BAND.compare : BAND.apply, progress.ratio),
-          progress.label,
-        );
+        if (progress.phase === 'apply' || progress.phase === 'remove' || progress.phase === 'reconcile') writing = true;
+        if (progress.phase === 'compare' || progress.phase === 'confirm') emit(inProgressRange(progress, ...BAND.compare));
+        else if (progress.phase === 'unpack') emit(inProgressRange(progress, BAND.compare[1], unpackEnd));
+        else emit(inProgressRange(progress, snapshotEnd, 1));
       },
       ...(request.signal ? { signal: request.signal } : {}),
     }));
@@ -227,7 +229,6 @@ async function runImport(bundle: Bundle, request: ImportExecution): Promise<Impo
     // 已进入写入阶段就不能保留旧扫描：失败或取消可能发生在部分写入之后
     if (writing) resetScan();
   }
-  if (!report.cancelled) emit('apply', 1);
 
   const summary = summarize(report);
   const deleted = Object.values(report.deleted).reduce<number>((sum, value) => sum + (value ?? 0), 0);

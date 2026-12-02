@@ -77,6 +77,7 @@ export interface DbStoreMeta {
 export interface DbReader {
   readonly version: number;
   readonly stores: readonly DbStoreMeta[];
+  readonly recordCount: number;
   /**
    * 按 key 升序翻页。`after` 传上一页最后一个键，返回空数组表示读完。
    * 分页只读取缓存，不重新开启事务。
@@ -86,12 +87,13 @@ export interface DbReader {
 }
 
 /** 单只读事务覆盖全部仓库；事务内只排 IDB 请求，不等待外部编码。 */
-export async function openDbReader(name: string): Promise<DbReader | null> {
+export async function openDbReader(name: string, onRead?: (records: number) => void): Promise<DbReader | null> {
   const db = await openDb(name);
   if (!db) return null;
   const stores: DbStoreMeta[] = [];
   const cache = new Map<string, DbRecordDump[]>();
   const version = db.version;
+  let recordCount = 0;
   try {
     const names = [...db.objectStoreNames];
     if (names.length > 0) await new Promise<void>((resolve, reject) => {
@@ -117,6 +119,16 @@ export async function openDbReader(name: string): Promise<DbReader | null> {
             const cursor = read.result;
             if (!cursor) return;
             records.push({ key: cursor.key as DbKey, value: cursor.value });
+            recordCount++;
+            if (onRead && recordCount % 64 === 0) {
+              try {
+                onRead(recordCount);
+              } catch (error) {
+                abortQuietly(tx);
+                reject(error);
+                return;
+              }
+            }
             cursor.continue();
           };
         }
@@ -131,6 +143,7 @@ export async function openDbReader(name: string): Promise<DbReader | null> {
   return {
     version,
     stores,
+    recordCount,
     async page(storeName, after, count) {
       const records = cache.get(storeName) ?? [];
       let start = 0;

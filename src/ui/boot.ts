@@ -7,6 +7,7 @@ import { collectPackageWarnings } from '../restore/plan/warnings';
 import { tBoot } from './i18n';
 import { describeError, failureLines } from './error-text';
 import { restoreWarningLines } from './restore-warnings';
+import { progressLabel } from './panel/progress';
 
 /**
  * 恢复包的启动对话框。
@@ -183,7 +184,8 @@ function openDialog(pack: RestorePack): void {
     const notes: string[] = [];
     try {
       const result = await applyRestorePack(pack, mode, info => {
-        status.textContent = `${strings.restorePackWorking} ${Math.round(info.ratio * 100)}%`;
+        const label = progressLabel(info, strings);
+        if (status.textContent !== label) status.textContent = label;
       });
       if (result.cancelled) {
         showModes();

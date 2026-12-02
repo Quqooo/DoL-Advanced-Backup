@@ -162,7 +162,7 @@ export async function createSnapshot(input: CreateSnapshotInput): Promise<Snapsh
     label: input.label ?? '',
     createdAt: new Date().toISOString(),
   });
-  input.onProgress?.({ phase: 'write', ratio: PACK_END });
+  input.onProgress?.({ phase: 'write', ratio: PACK_END, waiting: true });
   throwIfAborted(input.signal);
   const id = await putSnapshot(meta, result.blob, input.signal);
   input.onProgress?.({ phase: 'write', ratio: 1 });

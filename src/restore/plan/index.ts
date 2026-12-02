@@ -5,6 +5,7 @@ import { messageError } from '../../core/error';
 import type { Item } from '../../core/item';
 import { isSnapshotAddr } from '../../core/presets';
 import type { RestoreMode } from '../../core/types';
+import type { ProgressMeter } from '../../core/progress';
 import { currentOrigin } from '../../host/env';
 import { imagePackLayout } from '../../store/modkeys';
 import type { Bundle } from '../bundle';
@@ -106,7 +107,7 @@ export async function planRestore(input: {
 
   // 写入前才完整读分区；读一次缓存住，重试写入不必再解一遍
   let loaded: PackageSections | null = null;
-  const loadSections = async (onProgress?: (ratio: number) => void): Promise<PackageSections> => {
+  const loadSections = async (onProgress?: (info: ProgressMeter) => void): Promise<PackageSections> => {
     loaded ??= await readSections(bundle, onProgress);
     return loaded;
   };

@@ -1,13 +1,13 @@
 import { ANDROID_SAVE_LIMIT } from '../core/constants';
 import { createCrc32 } from '../core/crc32';
-import { abortError, messageError } from '../core/error';
+import { abortError, messageError, throwIfAborted } from '../core/error';
+import { progressPause, type Progress } from '../core/progress';
 import { createBlobSink, type ByteSink } from '../core/sink';
 import { splitPackage } from '../core/split';
 import { t } from '../ui/i18n';
 import { chooseDialog } from './dialog';
 
-/** 分卷大小：与安卓上限同值，单卷峰值约 104 MB */
-const SPLIT_PART_SIZE = 32 * 1024 * 1024;
+const CHECKSUM_SHARE = 0.2;
 
 export type SaveMethod = 'cordova' | 'picker' | 'download';
 
@@ -46,15 +46,38 @@ async function askOversize(blob: Blob): Promise<OversizeChoice> {
 }
 
 /** 外层 zip 条目的 CRC：分卷前读一遍整包，分块累计，不额外占整包内存 */
-async function crcOfBlob(blob: Blob): Promise<number> {
+async function crcOfBlob(blob: Blob, hooks: SaveHooks): Promise<number> {
   const crc = createCrc32();
   const reader = blob.stream().getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    crc.update(value);
+  const pause = progressPause();
+  let bytes = 0;
+  let reported = 0;
+  const report = (): void => hooks.onProgress?.({
+    phase: 'split-checksum', ratio: CHECKSUM_SHARE * (bytes / blob.size),
+    detail: { unit: 'bytes', done: bytes, total: blob.size },
+  });
+  try {
+    report();
+    for (;;) {
+      throwIfAborted(hooks.signal);
+      const { done, value } = await reader.read();
+      if (done) break;
+      crc.update(value);
+      bytes += value.byteLength;
+      if (bytes - reported >= 1024 * 1024 || bytes === blob.size) {
+        report();
+        reported = bytes;
+        const nextFrame = pause();
+        if (nextFrame) await nextFrame;
+      }
+    }
+    return crc.digest();
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
   }
-  return crc.digest();
 }
 
 export function downloadBlob(blob: Blob, filename: string): void {
@@ -85,6 +108,11 @@ export interface SaveSink {
   stream(): SaveStream;
   /** 一次性写：小文件与已经准备好的字节（快照导出）够用 */
   write(blob: Blob, filename?: string): Promise<void>;
+}
+
+interface SaveHooks {
+  onProgress?: (progress: Progress) => void;
+  signal?: AbortSignal;
 }
 
 /**
@@ -146,20 +174,45 @@ function fileStream(handle: any): SaveStream {
  *
  * 用户在选择器里取消时抛 AbortError，调用方按「取消」处理（此时还没开始压缩）。
  */
-export async function openSink(nameHint: string): Promise<SaveSink> {
+export async function openSink(nameHint: string, hooks: SaveHooks = {}): Promise<SaveSink> {
   const native = cordovaSave();
   if (native) {
+    const save = async (blob: Blob, name: string): Promise<void> => {
+      try {
+        await native(blob, name);
+      } catch (error) {
+        if (error === 'The dialog has been cancelled') throw abortError();
+        throw error;
+      }
+    };
     const deliver = async (blob: Blob, filename?: string) => {
       // SAF 对话框在写的时候才弹，压缩已完成：超限时先让用户选分卷还是整包
       const name = filename ?? nameHint;
+      throwIfAborted(hooks.signal);
+      if (blob.size > ANDROID_SAVE_LIMIT) {
+        hooks.onProgress?.({ phase: 'save-choice', ratio: 0, waiting: true });
+      }
       const choice = await askOversize(blob);
       if (choice === 'cancel') throw abortError();
+      throwIfAborted(hooks.signal);
       if (choice === 'split') {
-        const parts = splitPackage(blob, name, await crcOfBlob(blob), SPLIT_PART_SIZE);
-        for (const part of parts) await native(part.blob, part.name);
+        const parts = splitPackage(blob, name, await crcOfBlob(blob, hooks), ANDROID_SAVE_LIMIT);
+        const totalBytes = parts.reduce((sum, part) => sum + part.blob.size, 0);
+        let saved = 0;
+        for (const [index, part] of parts.entries()) {
+          throwIfAborted(hooks.signal);
+          hooks.onProgress?.({
+            phase: 'save-part',
+            ratio: CHECKSUM_SHARE + (1 - CHECKSUM_SHARE) * (saved / totalBytes),
+            label: part.name, detail: { unit: 'parts', done: index + 1, total: parts.length }, waiting: true,
+          });
+          await save(part.blob, part.name);
+          saved += part.blob.size;
+        }
         return;
       }
-      await native(blob, name);
+      hooks.onProgress?.({ phase: 'write', ratio: 0, label: name, waiting: true });
+      await save(blob, name);
     };
     return {
       method: 'cordova',

@@ -1,6 +1,7 @@
 import type { Progress } from '../../core/progress';
+import { formatBytes } from '../../core/format';
 import { holdUnload } from '../../host/unload';
-import { t } from '../i18n';
+import { t, type Strings } from '../i18n';
 import { dom } from './dom';
 
 export interface ProgressBar {
@@ -13,12 +14,39 @@ export interface ProgressBar {
   finish(): void;
 }
 
+function progressDescription(info: Progress, strings: Strings): string {
+  const { detail, context } = info;
+  let amount = '';
+  if (detail?.unit === 'bytes') {
+    amount = detail.total === undefined
+      ? formatBytes(detail.done)
+      : `${formatBytes(detail.done)} / ${formatBytes(detail.total)}`;
+  } else if (detail?.unit === 'parts' && detail.total !== undefined) {
+    amount = strings.progressParts(detail.done, detail.total);
+  } else if (detail?.unit === 'items') {
+    amount = strings.progressItems(detail.done, detail.total);
+  }
+  return [context && context !== info.phase && strings.phaseText(context), strings.phaseText(info.phase), amount]
+    .filter(Boolean).join(' · ');
+}
+
+export function progressLabel(info: Progress, strings: Strings = t()): string {
+  const description = progressDescription(info, strings);
+  return strings.progressText(info.label ? `${description} · ${info.label}` : description, Math.floor(info.ratio * 100));
+}
+
 /** 阶段进度 + 取消：进度只是提示，真正的取消点在管线里的检查 */
 export function createProgress(): ProgressBar {
   const el = dom('div', 'advbk-progress');
   el.hidden = true;
-  const text = dom('span', 'advbk-progress-text', '');
+  const text = dom('div', 'advbk-progress-text');
+  const description = dom('span', 'advbk-progress-label');
+  const value = dom('span', 'advbk-progress-value');
+  const item = dom('span', 'advbk-progress-item');
+  item.hidden = true;
+  text.append(description, value, item);
   const track = dom('div', 'advbk-progress-track');
+  track.setAttribute('role', 'progressbar');
   const fill = dom('div', 'advbk-progress-fill');
   track.appendChild(fill);
   const cancel = dom('button', 'link-internal macro-button', t().cancelAction);
@@ -28,18 +56,39 @@ export function createProgress(): ProgressBar {
 
   let controller: AbortController | null = null;
   let releaseUnload: (() => void) | null = null;
+  let pending: Progress | null = null;
+  let frame = 0;
+  let completed = 0;
+
+  const clearFrame = (): void => {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    pending = null;
+  };
 
   cancel.addEventListener('click', () => {
     if (!controller || controller.signal.aborted) return;
     controller.abort();
     cancel.disabled = true;
-    text.textContent = t().cancelling;
+    clearFrame();
+    track.classList.remove('advbk-progress-waiting');
+    update(t().cancelling);
   });
 
-  const update = (label: string, ratio?: number): void => {
-    text.textContent = label;
+  const update = (label: string, ratio?: number, current = ''): void => {
+    if (description.textContent !== label || item.textContent !== current) {
+      description.textContent = label;
+      item.textContent = current;
+      item.hidden = !current;
+      text.title = current ? `${label} · ${current}` : label;
+      track.setAttribute('aria-label', text.title);
+    }
     if (ratio !== undefined && Number.isFinite(ratio)) {
-      fill.style.width = `${Math.max(0, Math.min(1, ratio)) * 100}%`;
+      const bounded = Math.min(1, Math.max(0, ratio));
+      fill.style.transform = `scaleX(${bounded})`;
+      const percent = String(Math.floor(bounded * 100));
+      value.textContent = label ? `${percent}%` : '';
+      track.setAttribute('aria-valuenow', percent);
     }
   };
 
@@ -52,15 +101,25 @@ export function createProgress(): ProgressBar {
       releaseUnload = holdUnload();
       el.hidden = false;
       cancel.disabled = false;
-      text.textContent = '';
-      fill.style.width = '0%';
+      clearFrame();
+      track.classList.remove('advbk-progress-waiting');
+      completed = 0;
+      update('', 0);
       return controller.signal;
     },
     update,
     show(info) {
-      const phase = t().phaseText(info.phase);
-      const label = info.label ? `${phase} ${info.label}` : phase;
-      update(t().progressText(label, Math.round(info.ratio * 100)), info.ratio);
+      if (!controller || controller.signal.aborted) return;
+      if (Number.isFinite(info.ratio)) completed = Math.max(completed, Math.min(1, info.ratio));
+      pending = { ...info, ratio: completed };
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (!pending) return;
+        track.classList.toggle('advbk-progress-waiting', pending.waiting === true);
+        update(progressDescription(pending, t()), pending.ratio, pending.label);
+        pending = null;
+      });
     },
     finish() {
       controller = null;
@@ -68,8 +127,9 @@ export function createProgress(): ProgressBar {
       releaseUnload?.();
       releaseUnload = null;
       el.hidden = true;
-      fill.style.width = '0%';
-      text.textContent = '';
+      clearFrame();
+      track.classList.remove('advbk-progress-waiting');
+      update('', 0);
       cancel.disabled = false;
     },
   };

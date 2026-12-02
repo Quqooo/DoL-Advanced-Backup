@@ -814,7 +814,7 @@
 
 .advbk-progress {
 	display: grid;
-	grid-template-columns: auto minmax(80px, 1fr) auto;
+	grid-template-columns: minmax(0, auto) minmax(80px, 1fr) auto;
 	align-items: center;
 	gap: 10px;
 	/* 在按钮上方：上下留白交给相邻块自身的 margin，这里不再加 */
@@ -827,7 +827,29 @@
 	font-size: 12px;
 }
 
+.advbk-progress-text {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	column-gap: 8px;
+}
+
+.advbk-progress-label,
+.advbk-progress-item {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.advbk-progress-value {
+	font-variant-numeric: tabular-nums;
+}
+
+.advbk-progress-item {
+	grid-column: 1 / -1;
+}
+
 .advbk-progress-track {
+	position: relative;
 	overflow: hidden;
 	height: 5px;
 	border-radius: 5px;
@@ -835,12 +857,33 @@
 }
 
 .advbk-progress-fill {
-	width: 0;
+	width: 100%;
 	height: 100%;
 	border-radius: inherit;
 	background: var(--advbk-accent);
 	box-shadow: 0 0 8px rgb(216 180 106 / 30%);
-	transition: width 140ms ease;
+	transform: scaleX(0);
+	transform-origin: left;
+	transition: transform 180ms ease-out;
+}
+
+.advbk-progress-waiting::after {
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: 28%;
+	background: linear-gradient(90deg, transparent, rgb(255 255 255 / 28%), transparent);
+	content: "";
+	animation: advbk-progress-sweep 1.4s linear infinite;
+}
+
+@keyframes advbk-progress-sweep {
+	from { transform: translateX(-100%); }
+	to { transform: translateX(360%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.advbk-progress-fill { transition: none; }
+	.advbk-progress-waiting::after { animation: none; }
 }
 
 /* 警告与错误：常驻在动作按钮上方，按级别染色，右侧「确定」逐条消除 */
@@ -1192,6 +1235,22 @@
 
 	.advbk-spec-list {
 		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.advbk-progress {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+
+	.advbk-progress-text {
+		grid-area: 1 / 1;
+	}
+
+	.advbk-progress-track {
+		grid-area: 2 / 1;
+	}
+
+	.advbk-progress > button {
+		grid-area: 1 / 2 / span 2;
 	}
 
 	.advbk-subtabs,

@@ -67,9 +67,11 @@ async function installPicked(state: ApplyState): Promise<ModEnv> {
 
   let seen = 0;
   for (const item of items) {
-    state.tick?.(++seen / items.length);
     throwIfAborted(state.signal);
     const entry = manifest.mods.items.find(candidate => modAddrOf(candidate) === item.addr);
+    state.tick?.(seen / items.length, entry?.name ?? item.addr, { unit: 'items', done: seen, total: items.length }, true);
+    seen++;
+    throwIfAborted(state.signal);
     if (!entry) {
       bump(state.report, item, 'skipped');
       continue;

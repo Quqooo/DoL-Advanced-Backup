@@ -3,6 +3,7 @@ import { abortError, messageError, throwIfAborted } from '../core/error';
 import type { Item } from '../core/item';
 import { verifySectionIndex } from './plan/sections';
 import type { Category, RestoreMode } from '../core/types';
+import type { Progress } from '../core/progress';
 import { modKeys } from '../store/modkeys';
 import { countDeletions, freezeMirror, prepareMirror } from './plan/mirror';
 import { applyPlan } from './apply';
@@ -35,8 +36,8 @@ export interface RestoreInput {
   confirmDeletions?: (deletions: Readonly<Partial<Record<Category, number>>>) => Promise<boolean>;
   /** 解包及结构检查完成后，创建自动快照。 */
   onBeforeWrite?: (plan: RestorePlan, deletions: Readonly<Partial<Record<Category, number>>>) => Promise<void>;
-  /** `compare` 覆盖解包与比对，`apply` 覆盖载入数据块与全部写入 */
-  onProgress?: (progress: { phase: 'compare' | 'apply'; ratio: number; label?: string }) => void;
+  /** 比对、解包各自按 0..1 计，预检与写入等阶段共用一个 0..1 区间。 */
+  onProgress?: (progress: Progress) => void;
   signal?: AbortSignal;
 }
 
@@ -53,14 +54,14 @@ export async function restorePackage(input: RestoreInput): Promise<RestoreOutcom
     bundle,
     mode: input.mode,
     scanned: input.scanned,
-    // 建树只用索引，几乎瞬时：压到 compare 的前 5%，剩下的 95% 留给真正的解包
-    ...(progress ? { onProgress: (ratio: number) => progress({ phase: 'compare', ratio: ratio * 0.05 }) } : {}),
+    ...(progress ? { onProgress: (ratio: number) => progress({ phase: 'compare', ratio: ratio * 0.45 }) } : {}),
   });
   throwIfAborted(input.signal);
   const selected = input.selected ?? plan.available;
   assertSelectedDbTargets(plan.items, selected);
   const keepSelf = input.keepSelf !== false;
   const draft = prepareMirror(plan, selected, keepSelf);
+  progress?.({ phase: 'compare', ratio: 0.45, waiting: true });
   let mirror = await freezeMirror(draft, keepSelf, input.signal);
   if (input.resolveSelfPackNames) {
     const { localList, localPrefix } = modKeys();
@@ -92,12 +93,16 @@ export async function restorePackage(input: RestoreInput): Promise<RestoreOutcom
   }
   throwIfAborted(input.signal);
   const deletions = countDeletions(mirror.candidates);
-  if (input.confirmDeletions && mirror.candidates.length > 0 && !await input.confirmDeletions(deletions)) {
-    throw abortError();
+  if (input.confirmDeletions && mirror.candidates.length > 0) {
+    progress?.({ phase: 'confirm', ratio: 1, waiting: true });
+    if (!await input.confirmDeletions(deletions)) throw abortError();
+  } else {
+    progress?.({ phase: 'compare', ratio: 1 });
   }
   throwIfAborted(input.signal);
+  progress?.({ phase: 'unpack', ratio: 0, waiting: true });
   plan.sections = await plan.loadSections(
-    progress ? (ratio: number) => progress({ phase: 'compare', ratio: 0.05 + ratio * 0.95 }) : undefined,
+    progress ? info => progress({ ...info, phase: 'unpack' }) : undefined,
   );
   verifySectionIndex(bundle, plan.sections);
   throwIfAborted(input.signal);
@@ -109,7 +114,7 @@ export async function restorePackage(input: RestoreInput): Promise<RestoreOutcom
     mirror,
     ...(input.selfPack ? { selfPack: true } : {}),
     ...(input.keepSelf === false ? { keepSelf: false } : {}),
-    ...(input.onProgress ? { onProgress: p => input.onProgress?.({ phase: 'apply', ...p }) } : {}),
+    ...(progress ? { onProgress: progress } : {}),
     ...(input.signal ? { signal: input.signal } : {}),
   });
   return { plan, report };

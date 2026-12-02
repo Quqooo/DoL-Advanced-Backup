@@ -10,7 +10,7 @@ import { createManifest, type ManifestSection } from '../core/manifest';
 import { openingEntryLimits, OPEN_LIMITS, packageIndexCount } from '../core/package-budget';
 import { injectedModName } from '../core/naming';
 import { writeModPackTo } from '../core/modpack';
-import type { ProgressPhase } from '../core/progress';
+import type { ProgressMeter, ProgressPhase } from '../core/progress';
 import { concatChunks, type ByteSink } from '../core/sink';
 import { injectedValues } from '../host/modloader';
 import { imagePackKeys } from '../store/modkeys';
@@ -68,8 +68,8 @@ export async function packTo(
   const COLLECT_END = 0.6;
   const PLAN_END = 0.65;
   const ENCODE_END = 0.9;
-  const emit = (phase: ProgressPhase, ratio: number, label?: string): void => {
-    hooks.onProgress?.({ phase, ratio, ...(label ? { label } : {}) });
+  const emit = (phase: ProgressPhase, ratio: number, label?: string, detail?: ProgressMeter['detail'], waiting = false): void => {
+    hooks.onProgress?.({ phase, ratio, ...(label ? { label } : {}), ...(detail ? { detail } : {}), waiting });
   };
   // 每段字节落盘前后都检查：最后一个条目或中央目录写入期间取消，也不能提交完整文件
   const output: ByteSink = {
@@ -88,7 +88,8 @@ export async function packTo(
     selected,
     blobs,
     ...(options.onUnsupported ? { onUnsupported: options.onUnsupported } : {}),
-    onProgress: (ratio, label) => emit('collect', ratio * COLLECT_END, label),
+    ...(hooks.onProgress ? { onProgress: info => hooks.onProgress?.({ ...info, phase: 'collect', ratio: info.ratio * COLLECT_END }) } : {}),
+    ...(hooks.signal ? { signal: hooks.signal } : {}),
     onSection: async task => {
       throwIfAborted(hooks.signal);
       // 分区的字节直接进压缩流：小分区一次写完，整库分区边翻页边写
@@ -117,7 +118,7 @@ export async function packTo(
       });
     },
   });
-  emit('collect', COLLECT_END);
+  emit('collect', COLLECT_END, undefined, undefined, true);
 
   // data URL 图片拼成一条打包块：写包时压一次，引用靠偏移定位
   const packed = await blobs.packed();
@@ -173,7 +174,9 @@ export async function packTo(
 
     // 第一趟：只留元数据，字节读完就丢
     const planned = reader
-      ? await planMods(modNames, reader, injectedOf, ratio => emit('plan', COLLECT_END + ratio * (PLAN_END - COLLECT_END)), hooks.signal)
+      ? await planMods(modNames, reader, injectedOf, (done, name, waiting) =>
+          emit(waiting ? 'read-mod' : 'plan', COLLECT_END + (done / modNames.length) * (PLAN_END - COLLECT_END), name,
+            { unit: 'items', done, total: modNames.length }, waiting), hooks.signal)
       : { plans: [], items: [] };
     manifest.mods = { items: planned.items };
     manifest.blobs = blobs.list().map(item => item.blob);
@@ -221,14 +224,16 @@ export async function packTo(
     const entries: ZipEntry[] = [];
     const encodeInto = async (item: PendingItem): Promise<void> => {
       throwIfAborted(hooks.signal);
-      emit('encode', encodeRatio(doneBytes), item.name);
+      const report = (fed: number): void =>
+        emit('encode', encodeRatio(doneBytes + fed), item.name, { unit: 'bytes', done: fed, total: item.bytes.length });
+      emit('encode', encodeRatio(doneBytes), item.name, undefined, true);
       const limits = openingEntryLimits(item.name);
       if (limits && item.bytes.length > limits.output) throw messageError('bundleOpenBudget', item.name, 'output', limits.output);
       const encoded = item.deflate
         ? await encodeEntry(
             item.bytes,
             { compression: options.compression, skipCompressed: item.skipCompressed ?? options.skipCompressed },
-            fed => emit('encode', encodeRatio(doneBytes + fed), item.name),
+            report,
           )
         : { data: item.bytes, method: 0 as const };
       if (limits && encoded.data.length > limits.input) throw messageError('bundleOpenBudget', item.name, 'input', limits.input);
@@ -254,7 +259,8 @@ export async function packTo(
     if (packed) {
       // 打包块分块直接进压缩流：不拼整段，也不做「已压缩」嗅探（它恰恰最该压）
       emit('encode', encodeRatio(doneBytes), packed.file);
-      const encoded = await encodeChunks(packed.parts, { compression: options.compression });
+      const encoded = await encodeChunks(packed.parts, { compression: options.compression }, fed =>
+        emit('encode', encodeRatio(doneBytes + fed), packed.file, { unit: 'bytes', done: fed, total: packed.bytes }));
       // STORE 下结果也有独立的分块列表；只清空源列表，不修改 sink 将要读取的字节。
       blobs.releasePacked();
       entries.push({
@@ -282,21 +288,30 @@ export async function packTo(
       ...entries.map(entry => ({ name: entry.name, comp: payloadLength(entry.data) })),
       ...planned.plans.map((plan: ModPlan) => ({ name: plan.file, comp: plan.bytes })),
     ], OPEN_LIMITS);
-    const report = (written: number): void =>
-      emit('assemble', ENCODE_END + (1 - ENCODE_END) * (total > 0 ? Math.min(1, written / total) : 1));
+    let written = 0;
+    let writingLabel: string | undefined;
+    const report = (bytes: number, waiting = false): void => {
+      written = bytes;
+      const zipEnd = wrapped ? 0.99 : 1;
+      emit('assemble', ENCODE_END + (zipEnd - ENCODE_END) * (total > 0 ? Math.min(1, written / total) : 1),
+        writingLabel, { unit: 'bytes', done: written, total }, waiting);
+    };
 
     // 第二趟：模组读一条、写一条、丢一条。
     // 读回来先核对第一趟的指纹：两趟之间被改过的模组会让清单与字节不同源，
     // 那样写出的包连自己都打不开，必须在导出阶段报错而不是留下一个坏包。
     const writeZip = async (target: ByteSink): Promise<number> => {
-      const writer = new ZipWriter(target, at, report);
+      const writer = new ZipWriter(target, at, bytes => report(bytes));
       for (const entry of entries) {
+        writingLabel = entry.name;
         await writer.add(entry);
         // 中央目录只用 writer 留下的元数据；文件 sink 不必在写下一条时仍持有前一条。
         entry.data = EMPTY;
       }
       for (const plan of planned.plans) {
         throwIfAborted(hooks.signal);
+        writingLabel = plan.file;
+        report(written, true);
         const found = reader && await readMod(reader, plan.stored, injectedOf);
         if (!found) throw messageError('modChangedDuringExport', plan.stored);
         await assertModUnchanged(plan, found.bytes);
@@ -304,6 +319,7 @@ export async function packTo(
         await writer.add({ name: plan.file, data: found.bytes, method: 0, crc: plan.crc });
       }
       throwIfAborted(hooks.signal);
+      writingLabel = undefined;
       await writer.finish();
       throwIfAborted(hooks.signal);
       return writer.bytes;

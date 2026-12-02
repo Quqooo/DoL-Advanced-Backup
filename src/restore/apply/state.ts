@@ -1,6 +1,7 @@
 import type { MessageError } from '../../core/error';
 import { categoryOfGroup, type Item } from '../../core/item';
 import type { Category } from '../../core/types';
+import type { Progress, ProgressMeter } from '../../core/progress';
 import type { BlobResolver } from '../../pack/encode';
 import type { FrozenRestoreMirror } from '../plan/mirror';
 import type { DbSection, RestorePlan, RestoreReport, RestoreWarning } from '../types';
@@ -15,7 +16,7 @@ export interface ApplyInput {
   /** 正常入口传入同一份用于确认的候选；直接调用时按计划计算。 */
   mirror?: FrozenRestoreMirror;
   /** 0..1 覆盖载入数据块与全部写入；`label` 是当前步骤 */
-  onProgress?: (progress: { ratio: number; label?: string }) => void;
+  onProgress?: (progress: Progress) => void;
   /** 在写入步骤和每项镜像删除之间生效；不打断已经开始的事务。 */
   signal?: AbortSignal;
 }
@@ -44,7 +45,7 @@ export interface ApplyState {
    */
   writtenDbs: Set<string>;
   /** 当前步骤内部的进度，0..1；由编排层按步骤边界换算成整条流程的比例 */
-  tick?: (fraction: number) => void;
+  tick?: (fraction: number, label?: string, detail?: ProgressMeter['detail'], waiting?: boolean) => void;
 }
 
 export function bump(report: RestoreReport, item: Item, field: 'applied' | 'skipped', count = 1): void {

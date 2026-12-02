@@ -119,6 +119,8 @@ export interface Strings {
   oversizeCancel: string;
   /** 阶段名 + 百分比；`label` 已含当前条目名 */
   progressText: (label: string, percent: number) => string;
+  progressParts: (part: number, total: number) => string;
+  progressItems: (done: number, total?: number) => string;
   phaseText: (phase: ProgressPhase) => string;
   warningCount: (count: number) => string;
   restoreWarnings: Record<RestoreWarningCode, string>;
@@ -414,10 +416,16 @@ const ZH: Strings = {
   oversizeProceed: '整包导出',
   oversizeCancel: '取消导出',
   progressText: (label, percent) => (label ? `${label} ${percent}%` : `${percent}%`),
+  progressParts: (part, total) => `第 ${part} / ${total} 卷`,
+  progressItems: (done, total) => total === undefined ? `${done} 项` : `${done} / ${total} 项`,
   phaseText: phase =>
     ({
       pick: '等待保存位置…',
+      'save-choice': '等待选择导出方式',
+      'split-checksum': '校验分卷数据',
+      'save-part': '保存分卷',
       collect: '读取数据',
+      'read-mod': '读取模组',
       plan: '整理模组',
       encode: '压缩',
       assemble: '封装',
@@ -425,8 +433,13 @@ const ZH: Strings = {
       open: '读取包',
       scan: '扫描本机',
       compare: '比对包内容',
+      confirm: '等待确认删除',
+      unpack: '解包',
+      validate: '校验恢复数据',
       snapshot: '自动快照',
       apply: '写入存储',
+      remove: '删除多余数据',
+      reconcile: '更新模组列表',
     })[phase],
   warningCount: count => `${count} 条警告`,
   restoreWarnings: {
@@ -834,10 +847,16 @@ const EN: Strings = {
   oversizeProceed: 'Export as One File',
   oversizeCancel: 'Cancel Export',
   progressText: (label, percent) => (label ? `${label} ${percent}%` : `${percent}%`),
+  progressParts: (part, total) => `Part ${part} of ${total}`,
+  progressItems: (done, total) => total === undefined ? `${done} items` : `${done} of ${total} items`,
   phaseText: phase =>
     ({
       pick: 'Waiting for save location…',
+      'save-choice': 'Waiting for export choice',
+      'split-checksum': 'Checksumming split archive',
+      'save-part': 'Saving split archive',
       collect: 'Collecting',
+      'read-mod': 'Reading mod',
       plan: 'Listing mods',
       encode: 'Compressing',
       assemble: 'Assembling',
@@ -845,8 +864,13 @@ const EN: Strings = {
       open: 'Opening pack',
       scan: 'Scanning',
       compare: 'Comparing',
+      confirm: 'Waiting for deletion confirmation',
+      unpack: 'Extracting',
+      validate: 'Validating restore data',
       snapshot: 'Snapshotting',
       apply: 'Restoring',
+      remove: 'Deleting extra items',
+      reconcile: 'Updating mod lists',
     })[phase],
   warningCount: count => `${count} warnings`,
   restoreWarnings: {

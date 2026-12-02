@@ -166,7 +166,8 @@ export function createSnapshotPane(deps: SnapshotPaneDeps): { el: HTMLElement; r
               cancelLabel: t().snapshotWrapCancel,
             })
           : false;
-        const outcome = await snapshotExport(id, { wrap });
+        const signal = progress.begin();
+        const outcome = await snapshotExport(id, { wrap, signal, onProgress: progress.show });
         toast(t().snapshotExported(outcome.name, outcome.method === 'download'));
         return;
       }
@@ -198,6 +199,7 @@ export function createSnapshotPane(deps: SnapshotPaneDeps): { el: HTMLElement; r
       // 用户在选择器或确认框里取消不是失败：提示一下即可，不占错误条
       notices.fail(error);
     } finally {
+      if (kind === 'export') progress.finish();
       release();
     }
   }

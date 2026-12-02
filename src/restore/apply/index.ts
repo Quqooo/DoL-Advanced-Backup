@@ -3,6 +3,7 @@ import { isAbort, messageError, throwIfAborted } from '../../core/error';
 import { verifySectionIndex } from '../plan/sections';
 import { categoryOfGroup, type Item } from '../../core/item';
 import type { Category } from '../../core/types';
+import { progressPause, type Progress, type ProgressMeter } from '../../core/progress';
 import { collectBlobRefs } from '../../pack/encode';
 import { createDecoder } from '../../pack/decode';
 import { validateEncoded } from '../../pack/validate';
@@ -35,7 +36,7 @@ async function validatePayloads(
   plan: RestorePlan,
   selected: ReadonlySet<string>,
   signal?: AbortSignal,
-  tick?: (fraction: number, label?: string) => void,
+  tick?: (info: ProgressMeter) => void,
 ): Promise<{ blobs: Map<string, Uint8Array>; reusable?: DbSection }> {
   throwIfAborted(signal);
   verifySectionIndex(plan.bundle, plan.sections);
@@ -72,12 +73,17 @@ async function validatePayloads(
   const reuse = reusableDb !== undefined && reusableDb.bytes >= 32 * 1024 * 1024;
   let reusable: DbSection | undefined;
   let sectionOf: Awaited<ReturnType<typeof openDbSections>> | undefined;
-  let lastYield = performance.now();
+  const bytesOf = (item: Item): number => Math.max(1, item.bytes ?? 1);
+  const totalWeight = payloads.reduce((sum, item) => sum + bytesOf(item), 0);
+  const pause = progressPause();
   let done = 0;
   for (const item of payloads) {
     const addr = item.addr;
-    const label = item.kind === 'idb' ? nameOfAddr(addr) ?? '' : 'saves';
-    tick?.(done / payloads.length, label);
+    const label = item.kind === 'idb' ? nameOfAddr(addr) ?? '' : item.label ?? addr;
+    const weight = bytesOf(item);
+    const update = (fraction: number, waiting = false, detail?: ProgressMeter['detail']): void =>
+      tick?.({ ratio: (done + weight * fraction) / totalWeight, label, waiting, ...(detail ? { detail } : {}) });
+    update(0, true);
     throwIfAborted(signal);
     const refs = new Set<string>();
     if (item.kind === 'save') {
@@ -94,26 +100,36 @@ async function validatePayloads(
     } else {
       sectionOf ??= await openDbSections(plan);
       throwIfAborted(signal);
-      const db = await sectionOf(label);
+      const size = item.bytes ?? 0;
+      const db = await sectionOf(label, tick && size > 0 ? bytes => update(0.4 * Math.min(1, bytes / size), bytes >= size,
+        { unit: 'bytes', done: Math.min(bytes, size), total: size }) : undefined);
       throwIfAborted(signal);
+      update(0.4, true);
       collectBlobRefs(db, refs, label);
       await loadRefs(refs);
       // 每条独立校验，不构造整库解码对象图。
+      const total = db.stores.reduce((sum, store) => sum + store.records.length, 0);
+      let checked = 0;
       for (const store of db.stores) {
         const path = `${label}/${store.name}`;
         for (const record of store.records) {
           check(record.key, `${path}/key`);
           check(record.value, path);
+          checked++;
+          const nextFrame = pause();
+          if (nextFrame) {
+            update(0.55 + 0.45 * (checked / total), false, { unit: 'items', done: checked, total });
+            await nextFrame;
+            throwIfAborted(signal);
+          }
         }
       }
       if (reuse) reusable = db;
     }
-    done++;
-    // 缓存命中时 await 可能只排微任务。长时间逐库预检也要让界面刷新、处理取消。
-    if ((signal || tick) && performance.now() - lastYield >= 16) {
-      await new Promise<void>(resolve => setTimeout(resolve, 0));
-      lastYield = performance.now();
-    }
+    update(1);
+    done += weight;
+    const nextFrame = pause();
+    if (nextFrame) await nextFrame;
     throwIfAborted(signal);
   }
   return { blobs, ...(reusable ? { reusable } : {}) };
@@ -154,15 +170,14 @@ export async function applyPlan(input: ApplyInput): Promise<RestoreReport> {
     skippedMirror: [],
     needsReload: false,
   };
-  /** 预检（包含读取引用块）占前 10%，其余分配给写入。 */
-  const LOAD_END = 0.1;
-  const emit = (ratio: number, label?: string): void => {
-    input.onProgress?.({ ratio, ...(label ? { label } : {}) });
+  const LOAD_END = 0.28;
+  const emit = (phase: Progress['phase'], ratio: number, label?: string, detail?: ProgressMeter['detail'], waiting = false): void => {
+    input.onProgress?.({ phase, ratio: Math.min(1, ratio), ...(label ? { label } : {}), ...(detail ? { detail } : {}), waiting });
   };
-  emit(0);
+  emit('validate', 0, undefined, undefined, true);
   const checked = await validatePayloads(input.plan, input.selected, input.signal,
-    input.onProgress ? (ratio, label) => emit(ratio * LOAD_END, label) : undefined);
-  emit(LOAD_END);
+    input.onProgress ? info => input.onProgress?.({ ...info, phase: 'validate', ratio: info.ratio * LOAD_END }) : undefined);
+  emit('validate', LOAD_END);
   throwIfAborted(input.signal);
 
   const keepSelf = input.keepSelf !== false;
@@ -220,8 +235,10 @@ export async function applyPlan(input: ApplyInput): Promise<RestoreReport> {
 
   // 每一步按它要写的字节数分份额：整库 150 MB，键只有几百 KB，平分会让进度条在整库上停住
   const weights = steps.map(step => stepWeight(input.plan, input.selected, step.kinds));
-  const mirrorWeight = scope !== null ? Math.max(...weights, 1) * 0.5 : 0;
-  const totalWeight = weights.reduce((sum, value) => sum + value, 0) + mirrorWeight || 1;
+  const mirrorWeight = scope !== null && candidates.length > 0 ? Math.max(...weights, 1) * 0.35 : 0;
+  const reconcile = droppedMods.size > 0 || categoriesOf(state, ['mod', 'mod-list']).length > 0;
+  const listWeight = reconcile ? Math.max(...weights, 1) * 0.08 : 0;
+  const totalWeight = weights.reduce((sum, value) => sum + value, 0) + mirrorWeight + listWeight || 1;
   const spanOf = (weight: number): number => (1 - LOAD_END) * (weight / totalWeight);
   let base = LOAD_END;
 
@@ -230,10 +247,11 @@ export async function applyPlan(input: ApplyInput): Promise<RestoreReport> {
     for (const [index, step] of steps.entries()) {
       if (input.signal?.aborted) break;
       const span = spanOf(weights[index]);
-      state.tick = fraction => emit(base + span * Math.min(1, Math.max(0, fraction)), step.label);
-      emit(base, step.label);
-      if (input.signal?.aborted) break;
       if (categoriesOf(state, step.kinds).length > 0) {
+        state.tick = (fraction, label, detail, waiting) =>
+          emit('apply', base + span * Math.min(1, Math.max(0, fraction)), label ?? step.label, detail, waiting);
+        emit('apply', base, step.label, undefined, true);
+        if (input.signal?.aborted) break;
         started = true;
         try {
           await step.run();
@@ -246,11 +264,11 @@ export async function applyPlan(input: ApplyInput): Promise<RestoreReport> {
       }
       if (input.signal?.aborted) break;
       base += span;
-      emit(base, step.label);
+      if (span > 0) emit('apply', base, step.label);
     }
 
     if (scope !== null && !input.signal?.aborted) {
-      emit(base, 'mirror');
+      if (mirrorWeight > 0) emit('remove', base, undefined, undefined, true);
       if (!input.signal?.aborted) {
         // 逐条失败与整步失败都要算：前者记在条目的分类上，后者由步骤自己声明
         const failed = new Set<Category>([...report.failures.map(item => item.category), ...stepFailures]);
@@ -260,6 +278,8 @@ export async function applyPlan(input: ApplyInput): Promise<RestoreReport> {
           modRemovals,
           failed,
           selfPack: state.selfPack,
+          ...(input.onProgress ? { onProgress: (done: number, total: number, addr: string) =>
+            emit('remove', base + spanOf(mirrorWeight) * (done / total), addr, { unit: 'items', done, total }, done < total) } : {}),
           ...(input.signal ? { signal: input.signal } : {}),
         });
         Object.assign(report.deleted, mirror.deleted);
@@ -270,13 +290,15 @@ export async function applyPlan(input: ApplyInput): Promise<RestoreReport> {
           warn(report, { code: 'mirror-skipped', detail: mirror.skipped.join(', ') });
         }
         if (Object.values(mirror.deleted).some(value => (value ?? 0) > 0)) report.needsReload = true;
+        base += spanOf(mirrorWeight);
       }
     }
 
     report.failures.push(...frozen.failures);
 
     // 取消后不能开新的写事务；镜像前没有从列表中预删候选，不需要在取消时补写。
-    if (!input.signal?.aborted && (droppedMods.size > 0 || categoriesOf(state, ['mod', 'mod-list']).length > 0)) {
+    if (!input.signal?.aborted && reconcile) emit('reconcile', base, undefined, undefined, true);
+    if (!input.signal?.aborted && reconcile) {
       started = true;
       const preserveMissingOrder = candidates.some(item => item.addr === MOD_ORDER_ADDR);
       await reconcileModOrder(state, preserveMissingOrder).catch(error => {
@@ -292,7 +314,7 @@ export async function applyPlan(input: ApplyInput): Promise<RestoreReport> {
     if (!started) throwIfAborted(input.signal);
     report.cancelled = true;
   } else {
-    emit(1);
+    emit(reconcile ? 'reconcile' : scope !== null && mirrorWeight > 0 ? 'remove' : 'apply', 1);
   }
   return report;
 }

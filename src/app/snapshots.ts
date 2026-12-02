@@ -1,6 +1,6 @@
 import type { RestoreMode } from '../core/types';
-import { messageError } from '../core/error';
-import type { Progress } from '../core/progress';
+import { messageError, throwIfAborted } from '../core/error';
+import { inProgressRange, type Progress } from '../core/progress';
 import { byteLengthOf, bytesToBase64 } from '../core/format';
 import { RESTORE_MOD_NAME, SELF_PACK_INNER } from '../core/constants';
 import { writeModPackTo } from '../core/modpack';
@@ -113,17 +113,25 @@ async function copyPayload(payload: Uint8Array | Blob, sink: ByteSink): Promise<
     return;
   }
   const reader = payload.stream().getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value.length > 0) await sink.write(value);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value.length > 0) await sink.write(value);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  } finally {
+    reader.releaseLock();
   }
 }
 
 export async function snapshotExport(
   id: number,
-  opts: { wrap?: boolean } = {},
+  opts: { wrap?: boolean; onProgress?: (info: Progress) => void; signal?: AbortSignal } = {},
 ): Promise<{ name: string; bytes: number; method: SaveMethod }> {
+  opts.onProgress?.({ phase: 'open', ratio: 0, waiting: true });
   // 先读元信息、先定落盘句柄，再去读取字节：快照是全量 STORE，读几十 MB 要好几秒，
   // 等读完再打开选择器，用户手势已经过期，会静默退回下载链接。
   // 「要不要包装」由面板在进这里之前问完（meta.bytes 就够判断，不必先读字节），
@@ -132,14 +140,38 @@ export async function snapshotExport(
   if (!meta) throw messageError('snapshotMissing');
   let name = snapshotFileName(meta);
   if (opts.wrap) name = name.replace(/\.zip$/, '-modpack.zip');
-  const sink = await openSink(name);
+  opts.onProgress?.({ phase: 'pick', ratio: 0, waiting: true });
+  let payloadEnd = 0.94;
+  const sink = await openSink(name, {
+    ...(opts.onProgress ? { onProgress: info => opts.onProgress?.(inProgressRange(info, payloadEnd, 1)) } : {}),
+    ...(opts.signal ? { signal: opts.signal } : {}),
+  });
+  if (sink.method === 'cordova') payloadEnd = 0.75;
   // 逐块写：容器与不包装都按已知长度直接落盘，不再先拼一份整包字节（峰值约 2× → 约 1×）
   const stream = sink.stream();
   try {
+    throwIfAborted(opts.signal);
+    const payloadStart = 0.08;
+    opts.onProgress?.({ phase: 'open', ratio: 0, waiting: true });
     // 读 payload 也可能失败（快照在选中之后被删掉）：句柄已经定了，同样要收掉
     const loaded = await loadSnapshot(id);
     if (!loaded) throw messageError('snapshotMissing');
     const payload = loaded.payload;
+    const total = byteLengthOf(payload);
+    let copied = 0;
+    const copy = (target: ByteSink): Promise<void> => copyPayload(payload, {
+      async write(chunk) {
+        throwIfAborted(opts.signal);
+        await target.write(chunk);
+        copied += chunk.byteLength;
+        opts.onProgress?.({
+          phase: 'assemble',
+          ratio: payloadStart + (payloadEnd - payloadStart) * copied / Math.max(1, total),
+          detail: { unit: 'bytes', done: copied, total },
+        });
+      },
+    });
+    opts.onProgress?.({ phase: 'assemble', ratio: payloadStart, waiting: true });
     let bytes: number;
     if (opts.wrap) {
       // 容器要能当模组加载才有意义：boot.json 与执行脚本从自己 zip 里原样抄，
@@ -150,15 +182,18 @@ export async function snapshotExport(
         stream,
         [
           ...selfFiles(script, VERSION),
-          { name: SELF_PACK_INNER, length: byteLengthOf(payload), write: target => copyPayload(payload, target) },
+          { name: SELF_PACK_INNER, length: total, write: copy },
         ],
         RESTORE_MOD_NAME,
       );
     } else {
-      bytes = byteLengthOf(payload);
-      await copyPayload(payload, stream);
+      bytes = total;
+      await copy(stream);
     }
+    throwIfAborted(opts.signal);
+    opts.onProgress?.({ phase: 'write', ratio: payloadEnd, label: name, waiting: true });
     await stream.close(name);
+    opts.onProgress?.({ phase: 'write', ratio: 1 });
     return { name, bytes, method: sink.method };
   } catch (error) {
     await stream.abort().catch(() => undefined);

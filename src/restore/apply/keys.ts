@@ -1,6 +1,7 @@
 import { nameOfAddr } from '../../core/address';
 import { categoryOfGroup } from '../../core/item';
 import { parseJson } from '../../core/json';
+import { progressPause } from '../../core/progress';
 import { PROGRESS_FEATS } from '../../core/keys';
 import { writeAddr } from '../../store/address';
 import { readKey } from '../../store/local';
@@ -34,8 +35,12 @@ export async function applyKeys(state: ApplyState): Promise<void> {
   const entries = new Map((state.plan.sections.keys?.items ?? []).map(entry => [entry.a, entry.v]));
 
   let seen = 0;
+  const pause = progressPause();
   for (const item of items) {
-    state.tick?.(++seen / items.length);
+    state.tick?.(seen / items.length, nameOfAddr(item.addr) ?? item.addr, { unit: 'items', done: seen, total: items.length });
+    seen++;
+    const nextFrame = pause();
+    if (nextFrame) await nextFrame;
     const incoming = entries.get(item.addr);
     if (incoming === undefined) {
       bump(state.report, item, 'skipped');

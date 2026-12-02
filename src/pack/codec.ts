@@ -100,9 +100,9 @@ async function worthCompressing(bytes: Uint8Array): Promise<boolean> {
 }
 
 /** 解一个条目：0 原样、8 deflate、93 zstd；别的压缩方法读不了，由调用方当缺条目处理 */
-export async function decodeEntry(data: Uint8Array, method: ZipMethod): Promise<Uint8Array | null> {
+export async function decodeEntry(data: Uint8Array, method: ZipMethod, _size?: number, onRead?: (bytes: number) => void): Promise<Uint8Array | null> {
   if (method === 0) return data;
-  if (method === 8) return inflateRaw(data);
+  if (method === 8) return inflateRaw(data, onRead);
   if (method === 93) return zstdDecompress(data);
   return null;
 }

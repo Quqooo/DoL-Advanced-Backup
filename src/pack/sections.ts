@@ -11,12 +11,13 @@ import {
 } from '../core/address';
 import { textByteLength } from '../core/format';
 import { assertWholeDbTarget } from '../store/whole-db';
-import { messageError } from '../core/error';
+import { messageError, throwIfAborted } from '../core/error';
 import { stringifyJson } from '../core/json';
 import { createJsonWriter, jsonStringByteLength, type JsonSink } from '../core/jsonwrite';
 import { legacyHasSave } from '../core/legacy';
 import type { IndexDb, IndexKey, IndexSave, ManifestIndex } from '../core/manifest';
 import { sanitizeName } from '../core/naming';
+import { progressPause, type ProgressMeter } from '../core/progress';
 import { dateOf, legacyGameVersionOf, saveGameVersionOf, saveIdOf, saveNameOf } from '../core/savemeta';
 import { databases, type DbKey } from '../store/idb';
 import { openDbReader, type DbReader } from '../store/idb/dump';
@@ -71,7 +72,8 @@ export interface BuildInput {
    * 一条整库记录和一条 localStorage 键的代价差几个数量级。
    * `label` 是正在处理的文件名：分区内部（例如 143 MB 的整库）没有可报的细分进度。
    */
-  onProgress?: (ratio: number, label?: string) => void;
+  onProgress?: (info: ProgressMeter) => void;
+  signal?: AbortSignal;
   /**
    * 遇到无法无损编码的记录时怎么办。缺省中止整次导出：没有完整数据就不写包。
    * 函数策略由调用方询问用户；跳过的地址会写进清单，恢复时受保护。
@@ -142,7 +144,11 @@ function isUnsupportedValue(error: unknown): boolean {
  * 任一记录无法无损编码就跳过整库，以免镜像把未进包的记录当成「本机多余」。
  * 返回具体异常，供调用方询问用户时显示类型与路径。
  */
-async function databaseUnsupported(name: string, reader: DbReader): Promise<unknown | null> {
+async function databaseUnsupported(
+  name: string, reader: DbReader, report: (records: number) => void, signal?: AbortSignal,
+): Promise<unknown | null> {
+  const pause = progressPause();
+  let checked = 0;
   try {
     for (const store of reader.stores) {
       let after: DbKey | undefined;
@@ -153,6 +159,13 @@ async function databaseUnsupported(name: string, reader: DbReader): Promise<unkn
           // 路径带上库名：询问时只写仓库名不知道是哪个库，与整库写入时的路径保持一致
           assertSupported(record.key, `${name}/${store.name}/key`);
           assertSupported(record.value, `${name}/${store.name}`);
+          checked++;
+          const nextFrame = pause();
+          if (nextFrame) {
+            report(checked);
+            await nextFrame;
+            throwIfAborted(signal);
+          }
         }
         after = page[page.length - 1].key;
         if (page.length < PAGE) break;
@@ -182,6 +195,8 @@ function databaseTask(
   refs: Set<string>,
   /** 写完交出这个库的字节数；索引按它显示体积 */
   onDone: (bytes: number) => void,
+  report: (records: number) => void,
+  signal?: AbortSignal,
 ): SectionTask {
   const task: SectionTask = {
     id: 'idb',
@@ -198,6 +213,7 @@ function databaseTask(
       };
       const writer = createJsonWriter(counted);
       let records = 0;
+      const pause = progressPause();
       writer.raw(`{"name":${stringifyJson(name)},"version":${reader.version},"stores":[`);
       let firstStore = true;
       for (const store of reader.stores) {
@@ -223,6 +239,13 @@ function databaseTask(
             firstRecord = false;
             writer.value(encoded);
             records += 1;
+            const nextFrame = pause();
+            if (nextFrame) {
+              report(records);
+              await writer.flush();
+              await nextFrame;
+              throwIfAborted(signal);
+            }
           }
           after = page[page.length - 1].key;
           if (page.length < PAGE) break;
@@ -230,6 +253,7 @@ function databaseTask(
         writer.raw(']}');
       }
       writer.raw(']}');
+      report(records);
       await writer.flush();
       task.records = records;
       onDone(written);
@@ -278,7 +302,7 @@ function namesOfScheme(selected: ReadonlySet<string>, scheme: 'idb' | 'mod'): st
  */
 const SECTION_WEIGHT = { keys: 5, saves: 20, idb: 60, mods: 15 } as const;
 
-export async function buildSections({ selected, blobs, onSection, onProgress, onUnsupported }: BuildInput): Promise<BuiltSections> {
+export async function buildSections({ selected, blobs, onSection, onProgress, onUnsupported, signal }: BuildInput): Promise<BuiltSections> {
   const refs = new Set<string>();
   const policy = onUnsupported ?? 'abort';
   const skipped = new Set<string>();
@@ -328,10 +352,10 @@ export async function buildSections({ selected, blobs, onSection, onProgress, on
    */
   const advance = (key: keyof typeof SECTION_WEIGHT, share = 1, label?: string): void => {
     doneWeight += (weights.get(key) ?? 0) * share;
-    if (totalWeight > 0) onProgress?.(doneWeight / totalWeight, label);
+    if (totalWeight > 0) onProgress?.({ ratio: Math.min(1, doneWeight / totalWeight), ...(label ? { label } : {}) });
   };
   const announce = (file: string): void => {
-    if (totalWeight > 0) onProgress?.(doneWeight / totalWeight, file);
+    if (totalWeight > 0) onProgress?.({ ratio: doneWeight / totalWeight, label: file, waiting: true });
   };
 
   /* ---------- 键：localStorage / sessionStorage ---------- */
@@ -446,24 +470,42 @@ export async function buildSections({ selected, blobs, onSection, onProgress, on
       if (!present.has(name)) throw messageError('packSelectionMissing', name);
     }
     const skipUnsupportedDb = policy === 'abort' ? undefined : skipUnsupported;
-    // 每读完一个库推进一份；整库的进度就在这一段里，不再有更细的刻度
     const dbIndex: IndexDb[] = [];
     /** 已用过的文件名（小写）：库名过滤后可能撞名，先在这里判重 */
     const usedFiles = new Set<string>();
     for (const name of wantedDbs) {
-      const reader = await openDbReader(name);
+      throwIfAborted(signal);
+      const dbWeight = (weights.get('idb') ?? 0) / wantedDbs.length;
+      const reportDb = (fraction: number, done: number, total?: number, waiting = false): void => {
+        onProgress?.({
+          ratio: (doneWeight + dbWeight * fraction) / totalWeight, label: name, waiting,
+          detail: { unit: 'items', done, ...(total === undefined ? {} : { total }) },
+        });
+      };
+      reportDb(0, 0, undefined, true);
+      const reader = await openDbReader(name, done => reportDb(0, done, undefined, true));
       if (!reader) throw messageError('packSelectionMissing', name);
       let file: string | null = null;
       try {
-        const failure = skipUnsupportedDb ? await databaseUnsupported(name, reader) : null;
+        throwIfAborted(signal);
+        const records = reader.recordCount || 0;
+        const fractionOf = (done: number): number => records ? Math.min(1, done / records) : 0;
+        const encodeStart = skipUnsupportedDb ? 0.35 : 0.15;
+        const failure = skipUnsupportedDb
+          ? await databaseUnsupported(name, reader, done => reportDb(0.15 + 0.2 * fractionOf(done), done, records || undefined), signal)
+          : null;
         if (failure && skipUnsupportedDb && (await skipUnsupportedDb(failure))) {
           // 跳过的库没有索引项，恢复页也就不会列它
           skipped.add(idbAddr(name));
         } else {
           if (failure) throw failure;
           file = dbFileName(name, usedFiles);
-          announce(file);
-          await onSection(databaseTask(name, file, reader, blobs, refs, bytes => dbIndex.push({ name, b: bytes })));
+          reportDb(encodeStart, 0, records || undefined);
+          await onSection(databaseTask(
+            name, file, reader, blobs, refs, bytes => dbIndex.push({ name, b: bytes }),
+            done => reportDb(encodeStart + (0.92 - encodeStart) * fractionOf(done), done, records || undefined, done === records),
+            signal,
+          ));
         }
       } finally {
         reader.close();

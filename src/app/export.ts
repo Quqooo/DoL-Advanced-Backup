@@ -5,16 +5,13 @@ import { gameVersion } from '../host/env';
 import { dbName, dbNameReady } from '../host/game';
 import { openSink, type SaveMethod } from '../host/download';
 import { readSelfScript } from '../host/self';
-import type { Progress } from '../core/progress';
+import { inProgressRange, type Progress } from '../core/progress';
 import { pack, packName, packTo, type PackOptions, type PackResult } from '../pack';
 import { useGameDb } from '../store/db-identity';
 import { readPrefs } from '../store/prefs';
 import { scan } from './scan';
 
 const VERSION = __ADVBK_VERSION__;
-
-/** 打包占整条导出的份额；剩下的是收尾（文件流落定 / 下载链接开出去） */
-const PACK_SHARE = 0.9;
 
 export interface ExportRequest {
   /** 不给就取当前扫描到的全部地址 */
@@ -64,20 +61,14 @@ async function prepare(request: ExportRequest, createdAt: string) {
     selected,
     options: await optionsOf(request.options),
     meta: { game: gameVersion(), mod: VERSION, createdAt },
-    hooks: {
-      ...(request.onProgress
-        ? { onProgress: (info: Progress) => request.onProgress?.({ ...info, ratio: info.ratio * PACK_SHARE }) }
-        : {}),
-      ...(request.signal ? { signal: request.signal } : {}),
-    },
   };
 }
 
 /** 只打包不落盘：快照与 e2e 都走这里，避免下载路径干扰 */
 export async function buildPackage(request: ExportRequest = {}): Promise<PackResult> {
   const createdAt = request.createdAt ?? new Date().toISOString();
-  const { selected, options, meta, hooks } = await prepare(request, createdAt);
-  return pack(selected, options, meta, hooks);
+  const { selected, options, meta } = await prepare(request, createdAt);
+  return pack(selected, options, meta, request);
 }
 
 export async function exportPackage(request: ExportRequest = {}): Promise<ExportOutcome> {
@@ -87,17 +78,29 @@ export async function exportPackage(request: ExportRequest = {}): Promise<Export
   // 恢复脚本实际读不到时 pack 会退回普通包，名字多一段 -modpack 无伤大雅。
   const prefs = readPrefs();
   const estWrap = prefs.modpackWrap && prefs.selfRestore && prefs.compression !== 'zstd';
-  request.onProgress?.({ phase: 'pick', ratio: 0 });
-  const sink = await openSink(packName(new Date(createdAt), estWrap ? '-modpack' : ''));
+  request.onProgress?.({ phase: 'pick', ratio: 0, waiting: true });
+  let packEnd = 0.94;
+  const sink = await openSink(packName(new Date(createdAt), estWrap ? '-modpack' : ''), {
+    ...(request.onProgress
+      ? { onProgress: info => request.onProgress?.(inProgressRange(info, packEnd, 1)) }
+      : {}),
+    ...(request.signal ? { signal: request.signal } : {}),
+  });
+  if (sink.method === 'cordova') packEnd = 0.75;
   // 整包边压边写进句柄：文件流直接落盘，下载与安卓壳累积分块再由 Blob 接管
   const stream = sink.stream();
   try {
     // 采集与读脚本都在这里：它可能抛错，此时句柄已经打开，同样要收掉
-    const { selected, options, meta, hooks } = await prepare(request, createdAt);
-    const result = await packTo(stream, selected, options, meta, hooks);
+    request.onProgress?.({ phase: 'collect', ratio: 0, waiting: true });
+    const { selected, options, meta } = await prepare(request, createdAt);
+    const result = await packTo(stream, selected, options, meta, {
+      ...(request.onProgress
+        ? { onProgress: info => request.onProgress?.(inProgressRange(info, 0, packEnd)) }
+        : {}),
+      ...(request.signal ? { signal: request.signal } : {}),
+    });
     throwIfAborted(request.signal);
-    // 收尾只占最后 10%：文件流要等落定，下载链接要把 Blob 交出去
-    request.onProgress?.({ phase: 'write', ratio: PACK_SHARE });
+    request.onProgress?.({ phase: 'write', ratio: packEnd, label: result.name, waiting: true });
     await stream.close(result.name);
     request.onProgress?.({ phase: 'write', ratio: 1 });
     const entries = entriesOf(result.manifest);

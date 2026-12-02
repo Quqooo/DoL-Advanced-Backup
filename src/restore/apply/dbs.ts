@@ -1,10 +1,11 @@
 import { nameOfAddr } from '../../core/address';
 import { IMAGE_ORDER_KEY, IMAGE_ORDER_STORE } from '../../core/constants';
-import { messageError } from '../../core/error';
+import { isAbort, messageError, throwIfAborted } from '../../core/error';
 import { IMAGE_ORDER_GROUP, imagePackDbGroup } from '../../core/group';
 import { categoryOfGroup } from '../../core/item';
 import { parseJson, stringifyJson } from '../../core/json';
 import { findValueStart, jsonRange, splitElements, textOf, type JsonRange } from '../../core/jsonscan';
+import { progressPause, type ProgressMeter } from '../../core/progress';
 import type { RestoreMode } from '../../core/types';
 import { createDecoder } from '../../pack/decode';
 import type { BlobResolver } from '../../pack/graph';
@@ -13,7 +14,7 @@ import { close, getAllWithKeys, openDb, type DbKey } from '../../store/idb';
 import type { DbDump } from '../../store/idb/dump';
 import type { ImagePackLayout } from '../../store/modkeys';
 import { assertWholeDbTarget } from '../../store/whole-db';
-import { sectionDirectory } from '../bundle';
+import { sectionDirectory, type ReadProgress } from '../bundle';
 import { mergeOrderList } from '../merge';
 import { skipsDb } from '../plan';
 import type { DbSection, RestorePlan } from '../types';
@@ -78,7 +79,13 @@ async function mergeOrderRecord(section: DbSection, layout?: ImagePackLayout): P
  * 就地解码：这段 JSON 是刚解析出来、独占的，再复制一份等于让这个库的对象图翻倍。
  * 解完立刻交给 `writeDatabase`，写完这一段就丢掉。
  */
-function decodeDbInPlace(section: DbSection, resolve: BlobResolver, format: 1 | 2): DbDump {
+async function decodeDbInPlace(
+  section: DbSection, resolve: BlobResolver, format: 1 | 2,
+  report: (done: number, total: number) => void, signal?: AbortSignal,
+): Promise<DbDump> {
+  const pause = progressPause();
+  const total = section.stores.reduce((sum, store) => sum + store.records.length, 0);
+  let done = 0;
   for (const store of section.stores) {
     store.keyPath = store.keyPath ?? null;
     store.autoIncrement = store.autoIncrement === true;
@@ -87,6 +94,13 @@ function decodeDbInPlace(section: DbSection, resolve: BlobResolver, format: 1 | 
       // 每条记录一个解码器：IDB 的记录之间不共享对象，引用表也不该跨记录
       record.key = createDecoder(format, resolve).decode(record.key) as DbKey;
       record.value = createDecoder(format, resolve).decode(record.value);
+      done++;
+      const nextFrame = pause();
+      if (nextFrame) {
+        report(done, total);
+        await nextFrame;
+        throwIfAborted(signal);
+      }
     }
   }
   return section as unknown as DbDump;
@@ -146,13 +160,13 @@ function assertDbSection(section: DbSection, name: string): DbSection {
  * v1/v2 只有一条 `idb.json`，从缓存字节里按库切片。
  * 返回的函数每次都给新对象——调用方会就地解码，不能与别处共用。
  */
-export async function openDbSections(plan: RestorePlan): Promise<(name: string) => Promise<DbSection>> {
+export async function openDbSections(plan: RestorePlan): Promise<(name: string, onRead?: ReadProgress) => Promise<DbSection>> {
   if (plan.bundle.manifest.format >= 3) {
     const { databases } = sectionDirectory(plan.bundle.manifest);
-    return async name => {
+    return async (name, onRead) => {
       const section = databases.get(name);
       if (!section) throw messageError('bundleAddressMismatch');
-      return assertDbSection(await plan.bundle.readJson<DbSection>(section.file), name);
+      return assertDbSection(await plan.bundle.readJson<DbSection>(section.file, onRead), name);
     };
   }
   const skeleton = plan.sections.idb?.dbs ?? [];
@@ -171,10 +185,15 @@ export async function applyDbs(state: ApplyState): Promise<void> {
   if (items.length === 0) return;
   const sectionOf = await openDbSections(state.plan);
 
-  let seen = 0;
+  const bytesOf = (bytes?: number): number => Math.max(1, bytes ?? 1);
+  const totalWeight = items.reduce((sum, item) => sum + bytesOf(item.bytes), 0);
+  let done = 0;
   for (const item of items) {
-    state.tick?.(++seen / items.length);
+    throwIfAborted(state.signal);
     const name = nameOfAddr(item.addr) ?? '';
+    const weight = bytesOf(item.bytes);
+    const base = done;
+    done += weight;
     // 快照库一律不写：它是本机的回滚点，写过去会覆盖对面已有的，干净恢复下还会冲掉刚建的自动快照
     if (skipsDb(item.addr, state.selfPack)) {
       bump(state.report, item, 'skipped');
@@ -187,13 +206,24 @@ export async function applyDbs(state: ApplyState): Promise<void> {
       bump(state.report, item, 'skipped');
       continue;
     }
-    const section = state.takeValidatedDb?.(name) ?? await sectionOf(name);
+    const tick = (fraction: number, detail?: ProgressMeter['detail'], waiting = false): void =>
+      state.tick?.((base + fraction * weight) / totalWeight, name, detail, waiting);
+    tick(0, undefined, true);
+    const size = item.bytes ?? 0;
+    const section = state.takeValidatedDb?.(name) ?? await sectionOf(name, state.tick && size > 0 ? read =>
+      tick(0.4 * Math.min(1, read / size), { unit: 'bytes', done: Math.min(read, size), total: size }, read >= size) : undefined);
+    tick(0.4);
+    throwIfAborted(state.signal);
     try {
       assertWholeDbTarget(name);
       if (orderMerge) await mergeOrderRecord(section, state.plan.imagePacks);
+      const decoded = await decodeDbInPlace(section, state.resolve, state.format, (records, total) =>
+        tick(0.4 + 0.45 * (records / total), { unit: 'items', done: records, total }), state.signal);
+      tick(0.85, undefined, true);
+      throwIfAborted(state.signal);
       const outcome = await writeAddr(
         item.addr,
-        { form: 'db', value: decodeDbInPlace(section, state.resolve, state.format) },
+        { form: 'db', value: decoded },
         { recreate: replacesDb(state.plan.mode) },
       );
       if (outcome.missingStores && outcome.missingStores.length > 0) {
@@ -211,7 +241,10 @@ export async function applyDbs(state: ApplyState): Promise<void> {
       state.writtenDbs.add(name);
       bump(state.report, item, 'applied');
     } catch (error) {
+      if (state.signal?.aborted && isAbort(error)) throw error;
       fail(state.report, categoryOfGroup(item.group), name, error);
+    } finally {
+      if (!state.signal?.aborted) tick(1);
     }
   }
 }

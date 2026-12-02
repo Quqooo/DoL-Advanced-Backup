@@ -23,6 +23,7 @@ export interface MirrorInput {
    */
   selfPack: boolean;
   signal?: AbortSignal;
+  onProgress?: (done: number, total: number, addr: string) => void;
 }
 
 export interface MirrorOutcome {
@@ -71,6 +72,8 @@ export async function mirrorPlan(input: MirrorInput): Promise<MirrorOutcome> {
   const pending: string[] = [];
 
   let lastYield = performance.now();
+  let done = 0;
+  const total = input.onProgress ? input.candidates.filter(item => !input.failed.has(categoryOfGroup(item.group))).length : 0;
   categories: for (const category of ORDER) {
     if (input.signal?.aborted) break;
     if (input.failed.has(category)) {
@@ -79,6 +82,8 @@ export async function mirrorPlan(input: MirrorInput): Promise<MirrorOutcome> {
     }
     for (const item of input.candidates) {
       if (categoryOfGroup(item.group) !== category) continue;
+      if (input.signal?.aborted) break categories;
+      input.onProgress?.(done, total, item.addr);
       if (input.signal?.aborted) break categories;
       try {
         const result = await removeItem(item, input.modRemovals, input.signal);
@@ -95,9 +100,10 @@ export async function mirrorPlan(input: MirrorInput): Promise<MirrorOutcome> {
       } catch (error) {
         if (!(input.signal?.aborted && isAbort(error))) out.failures.push({ category, item: item.addr, error });
       }
+      input.onProgress?.(++done, total, item.addr);
       if (input.signal?.aborted) break categories;
       // Web Storage 删除只排微任务；长列表也要让取消按钮有机会触发。
-      if (input.signal && performance.now() - lastYield >= 16) {
+      if ((input.signal || input.onProgress) && performance.now() - lastYield >= 24) {
         await new Promise<void>(resolve => setTimeout(resolve, 0));
         lastYield = performance.now();
       }

@@ -109,7 +109,9 @@ export function absorb(result: CollectResult, into: { items: Item[]; claims: Rec
  * `onBatch` 在每组采集器收尾时立刻交出这一组的条目：树按批挂上去，
  * 不必等整轮跑完才第一次显示。
  */
-export async function collectAll(onBatch?: (items: readonly Item[]) => void): Promise<ScanResult> {
+export async function collectAll(
+  onBatch?: (items: readonly Item[]) => void, onProgress?: (done: number, total: number) => void,
+): Promise<ScanResult> {
   const group = makeGroupContext(currentOrigin(), undefined, imagePackKeys());
   const items: Item[] = [];
   const errors: Record<string, unknown> = {};
@@ -118,6 +120,8 @@ export async function collectAll(onBatch?: (items: readonly Item[]) => void): Pr
   const claimed = new Set<string>();
   const completed = new Set<string>();
   const ctx = contextOf(claimed, group, completed);
+  let done = 0;
+  const total = ORDER.length + 1;
 
   for (const collector of ORDER) {
     try {
@@ -130,6 +134,7 @@ export async function collectAll(onBatch?: (items: readonly Item[]) => void): Pr
     } catch (error) {
       errors[collector.name] = error;
     }
+    onProgress?.(++done, total);
   }
 
   // `other` 处理「枚举结果 − 已认领」，其产出不计入认领，否则重试时会被自己排除
@@ -140,6 +145,7 @@ export async function collectAll(onBatch?: (items: readonly Item[]) => void): Pr
   } catch (error) {
     errors.other = error;
   }
+  onProgress?.(total, total);
 
   return { at: Date.now(), items, errors, claims };
 }

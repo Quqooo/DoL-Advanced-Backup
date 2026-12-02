@@ -8,15 +8,42 @@ import { Inflate, inflateSync } from 'fflate';
  */
 
 /** 解不出来就返回 null：调用方按「这个条目读不了」处理 */
-export async function tryInflateRaw(data: Uint8Array): Promise<Uint8Array | null> {
+export async function tryInflateRaw(data: Uint8Array, onRead?: (bytes: number) => void): Promise<Uint8Array | null> {
+  let progressError: { error: unknown } | undefined;
   if (typeof DecompressionStream === 'function') {
     try {
       // Blob 只收 ArrayBuffer 视图；SharedArrayBuffer 视图要先复制，普通视图由 Blob 自己拷
       const shared = typeof SharedArrayBuffer === 'function' && data.buffer instanceof SharedArrayBuffer;
       const view = (shared ? new Uint8Array(data) : data) as Uint8Array<ArrayBuffer>;
-      const stream = new Blob([view]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      let stream = new Blob([view]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      if (onRead && typeof TransformStream === 'function') {
+        let bytes = 0;
+        let reported = 0;
+        const report = (): void => {
+          try {
+            onRead(bytes);
+          } catch (error) {
+            progressError = { error };
+            throw error;
+          }
+        };
+        stream = stream.pipeThrough(new TransformStream({
+          transform(chunk, controller) {
+            bytes += chunk.byteLength;
+            if (bytes - reported >= 1024 * 1024) {
+              report();
+              reported = bytes;
+            }
+            controller.enqueue(chunk);
+          },
+          flush() {
+            if (bytes > reported) report();
+          },
+        }));
+      }
       return new Uint8Array(await new Response(stream).arrayBuffer());
     } catch {
+      if (progressError) throw progressError.error;
       // 原生实现不可用时走同一套纯 JS 降级
     }
   }
@@ -102,8 +129,8 @@ export async function tryInflateRawBounded(data: Uint8Array, limit: number): Pro
 }
 
 /** 一定要拿到字节：原生不可用时退回 fflate，两边都失败就抛出 */
-export async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
-  const native = await tryInflateRaw(data);
+export async function inflateRaw(data: Uint8Array, onRead?: (bytes: number) => void): Promise<Uint8Array> {
+  const native = await tryInflateRaw(data, onRead);
   if (native) return native;
   return inflateSync(data);
 }

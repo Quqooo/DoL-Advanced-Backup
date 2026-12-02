@@ -63,7 +63,7 @@ export async function planMods(
   names: readonly string[],
   reader: ModReader,
   injected: () => Promise<Map<string, Uint8Array>>,
-  onProgress?: (ratio: number) => void,
+  onProgress?: (done: number, name: string, waiting: boolean) => void,
   signal?: AbortSignal,
 ): Promise<{ plans: ModPlan[]; items: ManifestModItem[] }> {
   const used = new Map<string, TakenName>();
@@ -72,6 +72,8 @@ export async function planMods(
   const items: ManifestModItem[] = [];
 
   for (const [index, name] of names.entries()) {
+    throwIfAborted(signal);
+    onProgress?.(index, name, true);
     throwIfAborted(signal);
     const found = await readMod(reader, name, injected);
     throwIfAborted(signal);
@@ -104,7 +106,7 @@ export async function planMods(
       origin: found.origin,
       ...(found.shadow ? { shadow: 'localstorage' as const } : {}),
     });
-    onProgress?.((index + 1) / names.length);
+    onProgress?.(index + 1, name, false);
     throwIfAborted(signal);
   }
 
