@@ -10,7 +10,7 @@ import { hasModPackMagic, modPackEntryRange, readModPackLayoutFrom } from '../co
 import { decodeEntry } from '../pack/codec';
 import {
   blobSource, bytesSource, openZip, sliceSource, Zip64Unsupported, ZipBudgetExceeded, ZipEntryCorrupt,
-  type EntryDecoder, type ZipSource,
+  ZipMultiVolumeUnsupported, type EntryDecoder, type ZipSource,
 } from '../core/zipread';
 
 export type BundleErrorCode = 'zip' | 'manifest' | 'entry' | 'json' | 'verify' | 'budget';
@@ -305,11 +305,17 @@ export async function openBundle(source: Uint8Array | Blob, overrides?: Partial<
   }
 
   const zip = await openZip(zipSource, limits).catch(error => {
+    if (error instanceof ZipMultiVolumeUnsupported) fail('zip', 'bundleSplitZip');
     if (error instanceof Zip64Unsupported) fail('zip', 'bundleZip64');
     if (error instanceof ZipBudgetExceeded) throw new BundleBudgetExceeded(error.subject, error.kind, error.limit);
     throw error;
   });
   const names = new Set(zip.entries.map(entry => entry.name));
+  // 前面的卷没有中央目录，只能从选中的文件名识别。
+  if (names.size === 0 && !wrapped && 'name' in source
+    && typeof source.name === 'string' && /\.z(?:0[1-9]|[1-9]\d)$/i.test(source.name)) {
+    fail('zip', 'bundleSplitZip');
+  }
   if (names.size === 0 || names.size !== zip.entries.length) fail('zip', 'bundleNotZip');
   if (!names.has('manifest.json')) fail('manifest', 'bundleNoManifest');
 

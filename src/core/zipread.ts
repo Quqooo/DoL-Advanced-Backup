@@ -76,6 +76,13 @@ export class Zip64Unsupported extends Error {
   }
 }
 
+export class ZipMultiVolumeUnsupported extends Error {
+  constructor() {
+    super('multi-volume ZIP is not supported');
+    this.name = 'ZipMultiVolumeUnsupported';
+  }
+}
+
 /** CP437 的高半区（0x80–0xFF）：没有 UTF-8 标志的条目名按它解码 */
 const CP437_HIGH = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0';
 
@@ -293,6 +300,10 @@ export async function openZip(source: ZipSource, limits?: ZipDirectoryLimits): P
   if (rel < 0) return empty;
   // zip64 把真实条目数与偏移放在另一条记录里；本模组不实现，明确报错而不是返回空包
   if (isZip64(tailView, rel)) throw new Zip64Unsupported();
+  // 末卷的目录偏移以卷为单位，不能用于定位整份归档的数据。
+  if (tailView.getUint16(rel + 4, true) !== 0 || tailView.getUint16(rel + 6, true) !== 0) {
+    throw new ZipMultiVolumeUnsupported();
+  }
 
   const eocdAbs = tailStart + rel;
   const count = tailView.getUint16(rel + 10, true);
