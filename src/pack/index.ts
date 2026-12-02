@@ -2,7 +2,7 @@ import { createBlobSink, createMemorySink } from '../core/sink';
 import { packTo } from './assemble';
 import type { PackHooks, PackMeta, PackOptions, PackOutcome, PackResult } from './types';
 
-export type { PackHooks, PackMeta, PackOptions, PackOutcome, PackResult } from './types';
+export type { NativeSaveFailure, PackHooks, PackMeta, PackOptions, PackOutcome, PackResult } from './types';
 export { packName, packTo } from './assemble';
 export type { Compression } from './codec';
 

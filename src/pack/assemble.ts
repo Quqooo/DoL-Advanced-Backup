@@ -18,6 +18,7 @@ import { openModReader } from '../store/mods';
 import { BlobTable } from './blob';
 import { encodeChunks, encodeEntry, encodeStream } from './codec';
 import { planMods, assertModUnchanged, readMod, type ModPlan } from './mods';
+import { collectNativeSaves } from './native-saves';
 import { readmeText } from './readme';
 import { buildSections } from './sections';
 import { selfFiles } from './selfboot';
@@ -84,12 +85,20 @@ export async function packTo(
   const blobs = new BlobTable();
   const sectionEntries: ZipEntry[] = [];
   const sectionMeta: ManifestSection[] = [];
+  const createdAt = meta.createdAt || new Date().toISOString();
+  const at = new Date(createdAt);
+  let native: Awaited<ReturnType<typeof collectNativeSaves>> | undefined;
   const { modNames, refs, index, skipped } = await buildSections({
     selected,
     blobs,
     ...(options.onUnsupported ? { onUnsupported: options.onUnsupported } : {}),
     ...(hooks.onProgress ? { onProgress: info => hooks.onProgress?.({ ...info, phase: 'collect', ratio: info.ratio * COLLECT_END }) } : {}),
     ...(hooks.signal ? { signal: hooks.signal } : {}),
+    ...(options.nativeSaves ? {
+      onSaves: async (picked, details, legacy, announce) => {
+        native = await collectNativeSaves(picked, details, legacy, at, announce, hooks.signal);
+      },
+    } : {}),
     onSection: async task => {
       throwIfAborted(hooks.signal);
       // 分区的字节直接进压缩流：小分区一次写完，整库分区边翻页边写
@@ -143,7 +152,7 @@ export async function packTo(
       skipCompressed: options.skipCompressed,
       selfRestore: Boolean(script),
     },
-    ...(meta.createdAt ? { createdAt: meta.createdAt } : {}),
+    createdAt,
   });
   manifest.sections = sectionMeta;
   manifest.index = index;
@@ -200,7 +209,7 @@ export async function packTo(
             deflate: true,
           }]
         : []),
-      { name: 'README.txt', bytes: encoder.encode(readmeText(manifest)), deflate: true },
+      { name: 'README.txt', bytes: encoder.encode(readmeText(manifest, Boolean(native?.entries.length))), deflate: true },
     ];
     // 恢复包的两个文件排在分区前面：手点开包时第一眼就能看到它还能当模组用
     if (script) {
@@ -255,6 +264,7 @@ export async function packTo(
     for (const item of head) await encodeInto(item);
     // 分区在采集阶段已经压好，按包内顺序插在头部条目之后
     entries.push(...sectionEntries);
+    if (native) entries.push(...native.entries);
     for (const item of tail) await encodeInto(item);
     if (packed) {
       // 打包块分块直接进压缩流：不拼整段，也不做「已压缩」嗅探（它恰恰最该压）
@@ -277,7 +287,6 @@ export async function packTo(
     emit('assemble', ENCODE_END);
     // 与 manifest.createdAt 同源：导出侧提前算过同一个名字，两边不能各取一次当前时间；
     // zip 条目的 DOS 时间也取它，同一批数据重复导出得到的字节只差压缩流的块边界
-    const at = new Date(manifest.createdAt);
     // 勾选 ModPack 包装的自恢复包套容器：ModLoader >=2.60 对大 Uint8Array 模组算哈希会
     // 先 toString() 成字符串再哈希，超限直接抛错丢模组（无弹窗）；容器按字节哈希，无此问题。
     // 内层仍是完整自恢复 zip，容器只多出两个引导文件，体积几乎不变。
@@ -352,6 +361,7 @@ export async function packTo(
       manifest,
       wrapped,
       size,
+      ...(native?.failures.length ? { nativeSaveFailures: native.failures } : {}),
       // 与 manifest.createdAt 同源，名字不能各取一次当前时间
       name: packName(at, wrapped ? '-modpack' : ''),
     };

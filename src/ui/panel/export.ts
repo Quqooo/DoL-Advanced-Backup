@@ -2,13 +2,14 @@ import { exportPackage } from '../../app/export';
 import { measureItem, retryCollector, scan, scanBusy, watchScan } from '../../app/scan';
 import { askSkipUnsupported } from '../../app/unsupported-choice';
 import { resetScan, SCAN_MAX_AGE_MS, scanExpired, session } from '../../app/session';
+import { schemeOf } from '../../core/address';
 import { formatBytes, formatTotal } from '../../core/format';
 import { measureFallback, type Item, type ScanResult } from '../../core/item';
 import type { Prefs } from '../../core/types';
 import { patchPrefs, readPrefs } from '../../app/prefs';
 import { probeWasm, gameVersion } from '../../host/env';
 import { currentLang, t } from '../i18n';
-import { describeError } from '../error-text';
+import { describeError, failureLines } from '../error-text';
 import { dom } from './dom';
 import { createNotices, toast } from './feedback';
 import type { TaskGate } from './gate';
@@ -26,6 +27,17 @@ export interface ExportPane {
   reload(force?: boolean): void;
   /** 会话里的扫描结果被作废过（切走、导入完、手动重扫）才真的重扫 */
   refreshIfStale(): void;
+}
+
+function optionWithTip(input: HTMLInputElement, text: string, description: string): HTMLDivElement {
+  const row = dom('div', 'advbk-option advbk-option-tip');
+  const label = dom('label', 'advbk-check');
+  label.append(input, dom('span', '', text));
+  // 说明位于 label 外，点击说明不会改变勾选状态。
+  const tip = dom('span', 'tooltip-anchor linkBlue', '(?)');
+  tip.setAttribute('tooltip', description);
+  row.append(label, document.createTextNode('\u00A0'), tip);
+  return row;
 }
 
 export function createExportPane(deps: ExportPaneDeps): ExportPane {
@@ -126,7 +138,6 @@ export function createExportPane(deps: ExportPaneDeps): ExportPane {
   });
   skip.append(skipBox, dom('span', '', t().skipCompressedLabel));
 
-  const selfRestore = dom('label', 'advbk-option advbk-check');
   const selfRestoreBox = document.createElement('input');
   selfRestoreBox.type = 'checkbox';
   selfRestoreBox.dataset.advbkSelfRestore = '1';
@@ -137,14 +148,8 @@ export function createExportPane(deps: ExportPaneDeps): ExportPane {
     // 容器依赖恢复脚本：自恢复一关，包装选项立即跟着禁用
     syncModpackWrap();
   });
-  selfRestore.append(selfRestoreBox, dom('span', '', t().selfRestoreLabel));
+  const selfRestore = optionWithTip(selfRestoreBox, t().selfRestoreLabel, t().selfRestoreTip);
 
-  // ModPack 包装行：容器与否是导入端能不能装的前提，值得一个 (?) 说明。
-  // (?) 不能放进 <label>：点击会被当成选中，必须放在 label 外。
-  // 勾选框与其文案的间距/垂直居中由 label 自己的 flex 布局给（与其它勾选行同构），
-  // 否则 checkbox 按行内基线排版，会和文字贴在一起并偏上。
-  const modpackRow = dom('div', 'advbk-option advbk-option-tip');
-  const modpackLabel = dom('label', 'advbk-check');
   const modpackBox = document.createElement('input');
   modpackBox.type = 'checkbox';
   modpackBox.dataset.advbkModpackWrap = '1';
@@ -152,14 +157,16 @@ export function createExportPane(deps: ExportPaneDeps): ExportPane {
     prefs.modpackWrap = modpackBox.checked;
     patchPrefs({ modpackWrap: modpackBox.checked });
   });
-  modpackLabel.append(modpackBox, dom('span', '', t().modpackWrapLabel));
-  const modpackTip = document.createElement('span');
-  modpackTip.className = 'tooltip-anchor linkBlue';
-  modpackTip.textContent = '(?)';
-  modpackTip.setAttribute('tooltip', t().modpackWrapTip);
-  modpackRow.append(modpackLabel, document.createTextNode('\u00A0'), modpackTip);
+  const modpackRow = optionWithTip(modpackBox, t().modpackWrapLabel, t().modpackWrapTip);
 
-  options.append(skip, selfRestore, modpackRow);
+  const nativeSaveBox = document.createElement('input');
+  nativeSaveBox.type = 'checkbox';
+  nativeSaveBox.disabled = true;
+  nativeSaveBox.dataset.advbkNativeSaves = '1';
+  const nativeSaveRow = optionWithTip(nativeSaveBox, t().nativeSavesLabel, t().nativeSavesTip);
+  nativeSaveRow.classList.add('advbk-option-disabled');
+
+  options.append(skip, selfRestore, modpackRow, nativeSaveRow);
   optionsSection.appendChild(options);
   syncCompression();
 
@@ -200,11 +207,16 @@ export function createExportPane(deps: ExportPaneDeps): ExportPane {
 
   /** 软依赖提示跟着勾选变：只讲后果，不改勾选、不拦导出 */
   function renderHints(): void {
+    const selected = tree.selection();
+    const hasSave = [...selected].some(addr => schemeOf(addr) === 'save');
+    nativeSaveBox.disabled = !hasSave;
+    nativeSaveRow.classList.toggle('advbk-option-disabled', !hasSave);
+    if (!hasSave) nativeSaveBox.checked = false;
     if (!current) {
       hints.render([], []);
       return;
     }
-    hints.render(softWarnings(tree.selection(), current.items, { gameVersion: gameVersion() }), current.items);
+    hints.render(softWarnings(selected, current.items, { gameVersion: gameVersion() }), current.items);
   }
 
   function renderErrors(result: ScanResult): void {
@@ -366,12 +378,17 @@ export function createExportPane(deps: ExportPaneDeps): ExportPane {
       onProgress: progress.show,
       // 无法无损编码的值先问一次；确认跳过后本次余下同类条目不再逐条询问
       options: {
+        nativeSaves: !nativeSaveBox.disabled && nativeSaveBox.checked,
         onUnsupported: async error => ((await askSkipUnsupported(error, 'export')) ? 'skip' : 'abort'),
       },
     })
       .then(
         outcome => {
           toast(t().exported(outcome.name, formatBytes(outcome.bytes), outcome.selfRestore, outcome.method === 'download'));
+          if (outcome.nativeSaveFailures) {
+            const failures = outcome.nativeSaveFailures.map(({ file, error }) => ({ item: file, error }));
+            notices.show('warn', t().nativeSavesSkipped(failures.length), failureLines(failures, failures.length).join('\n'));
+          }
         },
         error => {
           notices.fail(error);

@@ -6,7 +6,7 @@ import { dbName, dbNameReady } from '../host/game';
 import { openSink, type SaveMethod } from '../host/download';
 import { readSelfScript } from '../host/self';
 import { inProgressRange, type Progress } from '../core/progress';
-import { pack, packName, packTo, type PackOptions, type PackResult } from '../pack';
+import { pack, packName, packTo, type NativeSaveFailure, type PackOptions, type PackResult } from '../pack';
 import { useGameDb } from '../store/db-identity';
 import { readPrefs } from '../store/prefs';
 import { scan } from './scan';
@@ -30,6 +30,7 @@ export interface ExportOutcome {
   method: SaveMethod;
   /** 包里带了恢复脚本，可以直接当模组加载 */
   selfRestore: boolean;
+  nativeSaveFailures?: NativeSaveFailure[];
 }
 
 /**
@@ -110,6 +111,7 @@ export async function exportPackage(request: ExportRequest = {}): Promise<Export
       entries,
       method: sink.method,
       selfRestore: Boolean(result.manifest.options.selfRestore),
+      ...(result.nativeSaveFailures ? { nativeSaveFailures: result.nativeSaveFailures } : {}),
     };
   } catch (error) {
     // 文件流写的是临时文件：abort 之后用户选的那个文件保持原样。

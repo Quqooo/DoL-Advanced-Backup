@@ -13,6 +13,7 @@ export type UnsupportedPolicy = 'abort' | 'skip' | ((error: unknown) => Promise<
 export interface PackOptions {
   compression: Compression;
   skipCompressed: boolean;
+  nativeSaves?: boolean;
   /**
    * 要内嵌进包的恢复脚本。给了才写 boot.json——包里有 manifest.json 却没有 boot.json，
    * 装进 ModLoader 就是一个坏模组，所以「能不能自恢复」以字节为准，不以开关为准。
@@ -48,6 +49,12 @@ export interface PackOutcome {
   wrapped: boolean;
   /** 写进 sink 的字节数 */
   size: number;
+  nativeSaveFailures?: NativeSaveFailure[];
+}
+
+export interface NativeSaveFailure {
+  file: string;
+  error: unknown;
 }
 
 export interface PackResult extends PackOutcome {

@@ -23,7 +23,7 @@ import { databases, type DbKey } from '../store/idb';
 import { openDbReader, type DbReader } from '../store/idb/dump';
 import { listStorageKeys, readKey } from '../store/local';
 import { readIdbModLists } from '../store/mods';
-import { readLegacy, readSaveSlots } from '../store/saves';
+import { readLegacy, readSaveSlots, type SaveRecord } from '../store/saves';
 import type { BlobTable } from './blob';
 import { encodeValue, collectBlobRefs, compactPackedRefs } from './encode';
 import { assertSupported } from './graph';
@@ -67,6 +67,13 @@ export interface BuildInput {
   blobs: BlobTable;
   /** 每个分区一建好就交出去，序列化与压缩都在回调里完成 */
   onSection: (task: SectionTask) => Promise<void>;
+  /** 存档分区与索引写好后，原始槽位可用于生成供手动导入的副本。 */
+  onSaves?: (
+    picked: readonly SaveRecord[],
+    details: ReadonlyMap<number, Record<string, unknown>>,
+    legacy: string | null,
+    announce: (file: string) => void,
+  ) => Promise<void>;
   /**
    * 采集进度，0..1。按各分区的大致耗时加权（整库占大头），不按条目数——
    * 一条整库记录和一条 localStorage 键的代价差几个数量级。
@@ -302,7 +309,7 @@ function namesOfScheme(selected: ReadonlySet<string>, scheme: 'idb' | 'mod'): st
  */
 const SECTION_WEIGHT = { keys: 5, saves: 20, idb: 60, mods: 15 } as const;
 
-export async function buildSections({ selected, blobs, onSection, onProgress, onUnsupported, signal }: BuildInput): Promise<BuiltSections> {
+export async function buildSections({ selected, blobs, onSection, onSaves, onProgress, onUnsupported, signal }: BuildInput): Promise<BuiltSections> {
   const refs = new Set<string>();
   const policy = onUnsupported ?? 'abort';
   const skipped = new Set<string>();
@@ -460,6 +467,7 @@ export async function buildSections({ selected, blobs, onSection, onProgress, on
     index.legacy = hasLegacy;
     const legacyGame = hasLegacy ? legacyGameVersionOf(legacy.saves) : undefined;
     if (legacyGame !== undefined) index.legacyGame = legacyGame;
+    await onSaves?.(picked, detailBySlot, legacy.saves, announce);
   }
   advance('saves');
 

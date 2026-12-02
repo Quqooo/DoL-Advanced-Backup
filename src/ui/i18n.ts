@@ -80,11 +80,15 @@ export interface Strings {
   compressionZstd: string;
   skipCompressedLabel: string;
   selfRestoreLabel: string;
+  selfRestoreTip: string;
   /** ZSTD 档下为什么不能内嵌恢复脚本 */
   selfRestoreBlocked: string;
   modpackWrapLabel: string;
   /** 勾选项旁的 (?) 提示：容器是干什么的、什么版本能装。提示经 Wikifier 解析，换行写 `<br>`，裸 `\n` 会被折叠 */
   modpackWrapTip: string;
+  nativeSavesLabel: string;
+  nativeSavesTip: string;
+  nativeSavesSkipped: (count: number) => string;
   snapshotWrapTitle: string;
   snapshotWrapBody: (size: string) => string;
   snapshotWrapOk: string;
@@ -377,7 +381,8 @@ const ZH: Strings = {
   compressionNone: '无压缩',
   compressionZstd: 'ZSTD',
   skipCompressedLabel: '跳过已压缩的数据',
-  selfRestoreLabel: '可自恢复（包本身能作为模组加载）',
+  selfRestoreLabel: '可自恢复',
+  selfRestoreTip: '备份包可作为模组加载。重新载入游戏后可选择恢复方式。',
   selfRestoreBlocked: 'ZSTD 档不能提供自恢复包：模组加载器用 JSZip 读包，无法解压 ZSTD（method 93）',
   modpackWrapLabel: 'ModPack 包装',
   modpackWrapTip:
@@ -385,6 +390,9 @@ const ZH: Strings = {
     'ModLoader ≥ 2.60.0 加载 120 MiB 以上的模组时，完整性校验可能失败，模组被静默丢弃<br>' +
     '启用后要求 ModLoader ≥ 2.60.0。旧版不能加载 ModPack 模组',
   snapshotWrapTitle: '是否套 ModPack 容器',
+  nativeSavesLabel: '备份原生存档',
+  nativeSavesTip: '将勾选的存档另存为 .save 文件。解压后可在游戏的存档界面手动导入。高级备份会忽略这些文件。',
+  nativeSavesSkipped: count => `${count} 个原生存档副本未能导出。将指针移到此处可查看详情。`,
   snapshotWrapBody: size =>
     `这个快照为 ${size}，超过 120 MiB。模组加载器 2.60.0 起，加载这么大的模组时完整性校验失败，模组被静默丢弃。` +
     '套 ModPack 容器可以避开这个问题。文件仍是 .zip，默认文件名多一段 -modpack。该选项要求模组加载器 2.60.0 或更高版本。',
@@ -693,6 +701,9 @@ const ZH: Strings = {
     openDbFailed: name => `无法打开库 ${name}`,
     // 失败清单里的行名：地址原样显示，固定标签走词条
     labelModOrder: '模组排序',
+    nativeSaveUnavailable: '游戏的原生存档导出功能不可用',
+    nativeSaveInvalid: '无法读取原生导出所需的存档数据',
+    nativeSaveDisallowed: '游戏禁止从该存档所在场景导出',
     labelModHidden: '禁用列表',
     labelModEnabled: '启用列表',
     labelSaveDb: '存档库',
@@ -808,7 +819,8 @@ const EN: Strings = {
   compressionNone: 'None',
   compressionZstd: 'ZSTD',
   skipCompressedLabel: 'Skip already-compressed data',
-  selfRestoreLabel: 'Self-restoring (can load as a mod)',
+  selfRestoreLabel: 'Self-restoring',
+  selfRestoreTip: 'Load the backup package as a mod. After reloading the game, choose how to restore it.',
   selfRestoreBlocked: 'ZSTD cannot make a self-restoring pack. The mod loader reads packs with JSZip, which cannot decode method 93',
   modpackWrapLabel: 'ModPack wrap',
   modpackWrapTip:
@@ -821,6 +833,9 @@ const EN: Strings = {
     'A ModPack container avoids that. The file stays .zip, and the name gets a -modpack suffix. It needs mod loader 2.60.0 or later.',
   snapshotWrapOk: 'Export Wrapped',
   snapshotWrapCancel: 'Export As Is',
+  nativeSavesLabel: 'Back up native saves',
+  nativeSavesTip: 'Adds .save files for the selected saves. Extract the files and import them from the game’s Saves menu. Advanced Backup ignores these files.',
+  nativeSavesSkipped: count => `Could not export ${count} native save ${count === 1 ? 'copy' : 'copies'}. Hover here for details.`,
   startRestore: 'Start Restore',
   sourceTitle: 'Source',
   sourceFile: 'Pick a zip file',
@@ -1129,6 +1144,9 @@ const EN: Strings = {
     labelSaveDb: 'Save database',
     // 快照
     snapshotWriteAborted: 'Writing the snapshot was aborted',
+    nativeSaveUnavailable: 'The game’s native save export is unavailable',
+    nativeSaveInvalid: 'Could not read the save data needed for native export',
+    nativeSaveDisallowed: 'The game disallows export from the saved passage',
     snapshotMetaFailed: 'Could not update the snapshot index',
     snapshotDeleteFailed: 'Could not delete the snapshot',
     snapshotNoSpace: (need, free) => `Not enough space: ${need} MB needed, ${free} MB free`,
