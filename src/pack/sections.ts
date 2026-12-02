@@ -17,7 +17,7 @@ import { createJsonWriter, jsonStringByteLength, type JsonSink } from '../core/j
 import { legacyHasSave } from '../core/legacy';
 import type { IndexDb, IndexKey, IndexSave, ManifestIndex } from '../core/manifest';
 import { sanitizeName } from '../core/naming';
-import { dateOf, saveIdOf, saveNameOf } from '../core/savemeta';
+import { dateOf, legacyGameVersionOf, saveGameVersionOf, saveIdOf, saveNameOf } from '../core/savemeta';
 import { databases, type DbKey } from '../store/idb';
 import { openDbReader, type DbReader } from '../store/idb/dump';
 import { listStorageKeys, readKey } from '../store/local';
@@ -412,6 +412,7 @@ export async function buildSections({ selected, blobs, onSection, onProgress, on
     // 索引与分区同源：标题、时间、名称、ID 都取自同一份 details，恢复页不必再解压 saves.json
     const blobBytes = new Map(blobs.list().map(item => [item.blob.file, item.blob.bytes]));
     const encodedDetails = new Map(detailRows.map(record => [record.slot, record]));
+    const sourceBySlot = new Map(picked.map(record => [record.slot, record.data]));
     index.saves = rows.map<IndexSave>(record => {
       const encodedDetail = encodedDetails.get(record.slot);
       const detail = detailBySlot.get(record.slot);
@@ -420,17 +421,21 @@ export async function buildSections({ selected, blobs, onSection, onProgress, on
       const saveId = saveIdOf(meta);
       const saveName = saveNameOf(meta);
       const mtime = dateOf(meta?.date);
+      const game = saveGameVersionOf(sourceBySlot.get(record.slot));
       return {
         slot: record.slot,
         ...(typeof title === 'string' && title.length > 0 ? { title } : {}),
         ...(mtime === undefined ? {} : { date: mtime }),
         ...(saveId === undefined ? {} : { id: saveId }),
         ...(saveName === undefined ? {} : { name: saveName }),
+        ...(game === undefined ? {} : { game }),
         ...(record.delta ? { delta: true } : {}),
         b: encodedBytes(record.data, blobBytes) + (encodedDetail ? encodedBytes(encodedDetail.data, blobBytes) : 0),
       };
     });
     index.legacy = hasLegacy;
+    const legacyGame = hasLegacy ? legacyGameVersionOf(legacy.saves) : undefined;
+    if (legacyGame !== undefined) index.legacyGame = legacyGame;
   }
   advance('saves');
 

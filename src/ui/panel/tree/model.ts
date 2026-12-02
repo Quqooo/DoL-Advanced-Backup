@@ -4,7 +4,7 @@ import { categoryOfGroup, type Item } from '../../../core/item';
 import type { Category } from '../../../core/types';
 import { badgeFor, byMod, type MappingTable } from '../../../core/mapping';
 import { mappingLabel } from '../../label';
-import { compareVersion, modVersionParts } from '../../../core/version';
+import { compareVersion, isNewer, modVersionParts, numberedVersion } from '../../../core/version';
 import { currentLang, t, tText } from '../../i18n';
 
 /**
@@ -333,10 +333,11 @@ export function enforceForced(selection: ReadonlySet<string>, items: readonly It
   return out;
 }
 
-export type WarningCode = 'moddata-orphan' | 'sideload-mod' | 'delta-downgrade';
+export type WarningCode = 'moddata-orphan' | 'sideload-mod' | 'delta-downgrade' | 'newer-save';
 
 export interface DepsContext {
   gameVersion: string;
+  packGameVersion?: string;
 }
 
 export interface DepsWarning {
@@ -358,6 +359,8 @@ export function softWarnings(
   ctx: DepsContext,
 ): DepsWarning[] {
   const out: DepsWarning[] = [];
+  const currentGame = numberedVersion(ctx.gameVersion);
+  const packGame = numberedVersion(ctx.packGameVersion);
   for (const item of items) {
     if (!selection.has(item.addr)) continue;
     // 映射表认领了这份数据，但本机没装对应模组：可能没人读
@@ -365,9 +368,14 @@ export function softWarnings(
     if (item.kind === 'mod' && (item.flags?.injected || item.flags?.remote)) {
       out.push({ code: 'sideload-mod', addr: item.addr });
     }
-    if (item.kind === 'save' && item.flags?.delta && ctx.gameVersion
-      && compareVersion(ctx.gameVersion, DELTA_FLOOR) < 0) {
+    if (item.kind === 'save' && item.flags?.delta && currentGame
+      && compareVersion(currentGame, DELTA_FLOOR) < 0) {
       out.push({ code: 'delta-downgrade', addr: item.addr });
+    }
+    // 导出页也使用这套提示；只有恢复时才与包内的存档版本比较。
+    if (ctx.packGameVersion !== undefined && currentGame && (item.kind === 'save' || item.kind === 'save-legacy')
+      && isNewer(numberedVersion(item.saveGameVersion) ?? packGame, currentGame)) {
+      out.push({ code: 'newer-save', addr: item.addr });
     }
   }
   return out;

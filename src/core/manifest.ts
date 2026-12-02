@@ -112,6 +112,8 @@ export interface IndexSave {
    * 所以包格式号不变（升号会让旧版本直接拒收）。
    */
   name?: string;
+  /** 存档写入时的游戏版本。 */
+  game?: string;
   /** 该存档带 delta 段 */
   delta?: boolean;
   b: number;
@@ -128,6 +130,8 @@ export interface ManifestIndex {
   saves: IndexSave[];
   /** 旧式存档（localStorage 里那对）是否存在 */
   legacy: boolean;
+  /** 旧式存档组内可识别的最高游戏版本。 */
+  legacyGame?: string;
   dbs: IndexDb[];
 }
 
@@ -190,8 +194,9 @@ function isSlot(value: unknown): value is number {
 /** 索引只校验形状：字段语义（地址是否合法、槽号是否重复）留给建树那一层 */
 function parseIndex(raw: unknown): ManifestIndex | null {
   if (!isRecord(raw)) return null;
-  const { keys, saves, dbs, legacy } = raw;
+  const { keys, saves, dbs, legacy, legacyGame } = raw;
   if (!Array.isArray(keys) || !Array.isArray(saves) || !Array.isArray(dbs) || typeof legacy !== 'boolean') return null;
+  if (legacyGame !== undefined && typeof legacyGame !== 'string') return null;
   for (const key of keys) {
     if (!isRecord(key) || typeof key.a !== 'string' || !isCount(key.b)) return null;
   }
@@ -202,12 +207,16 @@ function parseIndex(raw: unknown): ManifestIndex | null {
     if (save.date !== undefined && !isFiniteNumber(save.date)) return null;
     if (save.id !== undefined && !isFiniteNumber(save.id)) return null;
     if (save.name !== undefined && typeof save.name !== 'string') return null;
+    if (save.game !== undefined && typeof save.game !== 'string') return null;
     if (save.delta !== undefined && typeof save.delta !== 'boolean') return null;
   }
   for (const db of dbs) {
     if (!isRecord(db) || typeof db.name !== 'string' || !isCount(db.b)) return null;
   }
-  return { keys: keys as ManifestIndex['keys'], saves: saves as ManifestIndex['saves'], legacy, dbs: dbs as ManifestIndex['dbs'] };
+  return {
+    keys: keys as ManifestIndex['keys'], saves: saves as ManifestIndex['saves'], legacy, dbs: dbs as ManifestIndex['dbs'],
+    ...(legacyGame === undefined ? {} : { legacyGame }),
+  };
 }
 
 /**

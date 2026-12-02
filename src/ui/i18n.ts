@@ -130,10 +130,12 @@ export interface Strings {
    * 只用「标签：数量」的形状，省去单复数与语序差异。
    */
   hintDeltaDowngrade: (count: number) => string;
+  hintNewerSave: (count: number) => string;
   hintSideloadMod: (count: number) => string;
   hintOrphanData: (count: number) => string;
   /** 上面三条提示的悬停说明：讲后果，不给建议 */
   hintDeltaDowngradeTip: string;
+  hintNewerSaveTip: string;
   hintSideloadModTip: string;
   hintOrphanDataTip: string;
   snapshotNew: string;
@@ -439,9 +441,11 @@ const ZH: Strings = {
   restoreCancelled: '已取消。保留取消前已提交的更改。',
   deletableCount: count => `本机会删除 ${count} 项`,
   hintDeltaDowngrade: count => `带增量段的存档：${count}（本机游戏版本低于 0.5.6.10）`,
+  hintNewerSave: count => `所选存档中有 ${count} 项可能来自更新的游戏版本。`,
   hintSideloadMod: count => `内置模组或远程模组：${count}（恢复时将被安装为旁加载模组）`,
   hintOrphanData: count => `找不到所属模组的模组数据：${count}`,
   hintDeltaDowngradeTip: '增量段从游戏 0.5.6.10 起才有。恢复到更低版本时，这些存档打不开。',
+  hintNewerSaveTip: '当前游戏可能无法读取这些存档。存档缺少版本记录时，按备份生成时的游戏版本判断。',
   hintSideloadModTip: '这些模组由构建注入或来自远程列表，本机存储里没有它们。恢复时会把它们作为旁加载模组写进模组存储；构建里已有同名模组时，会多出一份副本。',
   hintOrphanDataTip: '映射表认识这些数据，但本机没有对应的模组。勾选的条目照常处理；恢复后可能没有模组读取它们。',
   snapshotNew: '新建快照',
@@ -856,9 +860,11 @@ const EN: Strings = {
   restoreCancelled: 'Restore cancelled. Changes committed before cancellation were kept.',
   deletableCount: count => `${count} items will be deleted here`,
   hintDeltaDowngrade: count => `Delta saves: ${count} (this game is below 0.5.6.10)`,
+  hintNewerSave: count => `${count} selected save ${count === 1 ? 'item may' : 'items may'} come from a newer game version.`,
   hintSideloadMod: count => `Built-in or remote mods: ${count} (installed as sideloaded mods when restored)`,
   hintOrphanData: count => `Mod data with no installed mod: ${count}`,
   hintDeltaDowngradeTip: 'Delta sections exist since game 0.5.6.10. On an older version these saves cannot be opened.',
+  hintNewerSaveTip: 'The current game may be unable to load these saves. When a save has no version record, the game version used to create the backup is used for comparison.',
   hintSideloadModTip: 'These mods are injected by the build or come from a remote list, so no storage layer holds them here. A restore writes them into mod storage as sideloaded mods; a built-in mod of the same name gains a duplicate.',
   hintOrphanDataTip: 'The mapping table knows this data, but no matching mod is installed. Selected items are handled as usual, and may have no reader after a restore.',
   snapshotNew: 'New Snapshot',

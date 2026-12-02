@@ -216,7 +216,10 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
       hints.render([], []);
       return;
     }
-    hints.render(softWarnings(tree.selection(), plan.items, { gameVersion: gameVersion() }), plan.items);
+    hints.render(softWarnings(tree.selection(), plan.items, {
+      gameVersion: gameVersion(),
+      packGameVersion: plan.bundle.manifest.game,
+    }), plan.items);
   }
 
   function refreshSummary(): void {

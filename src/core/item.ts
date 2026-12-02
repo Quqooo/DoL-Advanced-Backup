@@ -79,6 +79,8 @@ export interface Item {
   saveId?: number;
   /** 存档的 `metadata.saveName`：有名称时行上显示它，优先于 `saveId` */
   saveName?: string;
+  /** 存档写入时的游戏版本，供恢复时检查兼容性。 */
+  saveGameVersion?: string;
   /** 组内排序键（槽号、加载顺序）；缺省按名称排 */
   order?: number;
   flags?: ItemFlags;

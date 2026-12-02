@@ -1,3 +1,6 @@
+import { isRecord } from './guards';
+import { isNewer, numberedVersion } from './version';
+
 /**
  * 存档明细里那几样给人看的元信息。
  *
@@ -35,4 +38,36 @@ export function saveIdOf(value: unknown): number | undefined {
 export function saveNameOf(value: unknown): string | undefined {
   const name = metadataOf(value)?.saveName;
   return typeof name === 'string' && name.trim().length > 0 ? name : undefined;
+}
+
+/** 优先用游戏保存时写入的版本。旧存档只有历史帧上的版本记录。 */
+export function saveGameVersionOf(state: unknown): string | undefined {
+  if (!isRecord(state)) return undefined;
+  const saved = numberedVersion(state.loadedVersion);
+  if (saved) return saved;
+  const index = typeof state.index === 'number' && Number.isInteger(state.index) ? state.index : 0;
+  const moment: unknown = Array.isArray(state.history) ? state.history[index]
+    : Array.isArray(state.delta) ? state.delta[0] : undefined;
+  const variables = isRecord(moment) ? moment.variables : undefined;
+  const versions = isRecord(variables) ? variables.saveVersions : undefined;
+  return Array.isArray(versions) ? numberedVersion(versions[versions.length - 1]) : undefined;
+}
+
+/** 旧式存档按整组勾选；组内任一槽位来自更新版本就提示。 */
+export function legacyGameVersionOf(raw: string | null): string | undefined {
+  if (raw === null) return undefined;
+  let saves: unknown;
+  try {
+    saves = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(saves)) return undefined;
+  const slots: unknown[] = Array.isArray(saves.slots) ? saves.slots : [];
+  let latest: string | undefined;
+  for (const slot of [saves.autosave, ...slots]) {
+    const version = isRecord(slot) ? saveGameVersionOf(slot.state) : undefined;
+    if (version && isNewer(version, latest)) latest = version;
+  }
+  return latest;
 }

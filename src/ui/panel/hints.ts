@@ -11,16 +11,18 @@ import { itemLabel, type DepsWarning, type WarningCode } from './tree/model';
  */
 
 /** 显示顺序：恢复后读不出来的排前面，纯提示的垫底 */
-const ORDER: readonly WarningCode[] = ['delta-downgrade', 'sideload-mod', 'moddata-orphan'];
+const ORDER: readonly WarningCode[] = ['delta-downgrade', 'newer-save', 'sideload-mod', 'moddata-orphan'];
 
 const TEXT: Record<WarningCode, (strings: Strings, count: number) => string> = {
   'delta-downgrade': (strings, count) => strings.hintDeltaDowngrade(count),
+  'newer-save': (strings, count) => strings.hintNewerSave(count),
   'sideload-mod': (strings, count) => strings.hintSideloadMod(count),
   'moddata-orphan': (strings, count) => strings.hintOrphanData(count),
 };
 
 const TIP: Record<WarningCode, (strings: Strings) => string> = {
   'delta-downgrade': strings => strings.hintDeltaDowngradeTip,
+  'newer-save': strings => strings.hintNewerSaveTip,
   'sideload-mod': strings => strings.hintSideloadModTip,
   'moddata-orphan': strings => strings.hintOrphanDataTip,
 };

@@ -191,6 +191,7 @@ export function itemsOfIndex(index: ManifestIndex, ctx: GroupContext): Item[] {
       ...(save.id === undefined ? {} : { saveId: save.id }),
       // 旧包没有名称，行上退回 ID；新包有名称时优先显示名称
       ...(save.name ? { saveName: save.name } : {}),
+      ...(save.game ? { saveGameVersion: save.game } : {}),
       order: save.slot,
       bytes: save.b,
       ...(save.delta ? { flags: { delta: true } } : {}),
@@ -198,7 +199,12 @@ export function itemsOfIndex(index: ManifestIndex, ctx: GroupContext): Item[] {
   }
 
   if (index.legacy) {
-    items.push({ addr: LEGACY_SAVE_ADDR, kind: 'save-legacy', group: groupOfKnown(LEGACY_SAVE_ADDR, ctx) });
+    items.push({
+      addr: LEGACY_SAVE_ADDR,
+      kind: 'save-legacy',
+      group: groupOfKnown(LEGACY_SAVE_ADDR, ctx),
+      ...(index.legacyGame ? { saveGameVersion: index.legacyGame } : {}),
+    });
   }
 
   for (const db of index.dbs) {

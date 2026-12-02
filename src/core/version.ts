@@ -12,6 +12,11 @@ function parts(value: string | undefined): number[] {
     .map(part => Number.parseInt(part.replace(/^v/i, ''), 10) || 0);
 }
 
+/** 取宿主版本的数字部分；占位字符串不能参与兼容性比较。 */
+export function numberedVersion(value: unknown): string | undefined {
+  return typeof value === 'string' ? /^v?(\d+(?:\.\d+)+)/i.exec(value.trim())?.[1] : undefined;
+}
+
 /** 左比右：>0 左新，<0 左旧，0 相同 */
 export function compareVersion(left: string | undefined, right: string | undefined): number {
   const a = parts(left);
