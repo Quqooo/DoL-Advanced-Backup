@@ -56,7 +56,7 @@ export interface AddrInfo {
 }
 
 export interface WriteOptions {
-  /** 只给干净恢复用：先删库再按包内结构重建，索引才回得来 */
+  /** 覆盖与干净恢复在同一事务中清空后写入。 */
   recreate?: boolean;
 }
 
@@ -67,6 +67,7 @@ export interface WriteOutcome {
   missingStores?: string[];
   /** 干净恢复走的是「清空仓库」而不是「删库重建」 */
   cleared?: boolean;
+  skipped?: true;
 }
 
 export async function writeAddr(
@@ -94,6 +95,7 @@ export async function writeAddr(
         count: outcome.records,
         ...(outcome.missingStores.length > 0 ? { missingStores: outcome.missingStores } : {}),
         ...(outcome.cleared ? { cleared: true } : {}),
+        ...(outcome.skipped ? { skipped: true } : {}),
       };
     }
     case 'save': {

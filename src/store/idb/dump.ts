@@ -3,6 +3,9 @@ import { messageError } from '../../core/error';
 
 const hasOwn = Object.prototype.hasOwnProperty;
 
+/** 由模组按当前配置管理结构的库，只恢复可写入已有仓的记录。 */
+const EXISTING_STORES_ONLY: ReadonlySet<string> = new Set(['maplebirch']);
+
 /** 索引键的长度；不为每个元素创建一次字符串 */
 function indexDigits(index: number): number {
   if (index < 10) return 1;
@@ -167,6 +170,24 @@ export interface DbWriteOutcome {
   missingStores: string[];
   /** 覆盖 / 干净恢复走的是「清空仓库」而不是「删库重建」 */
   cleared: boolean;
+  /** 名单内的库在本机没有可写入的仓。 */
+  skipped?: true;
+}
+
+function schemaMatches(target: IDBObjectStore, source: DbStoreDump, allowMissingIndexes: boolean): boolean {
+  const indexes = new Set(source.indexes.map(index => index.name));
+  if (JSON.stringify(target.keyPath) !== JSON.stringify(source.keyPath)
+    || target.autoIncrement !== source.autoIncrement
+    || indexes.size !== source.indexes.length) return false;
+  if (allowMissingIndexes
+    ? [...target.indexNames].some(name => !indexes.has(name))
+    : target.indexNames.length !== indexes.size) return false;
+  return source.indexes.every(spec => {
+    if (!target.indexNames.contains(spec.name)) return allowMissingIndexes;
+    const index = target.index(spec.name);
+    return JSON.stringify(index.keyPath) === JSON.stringify(spec.keyPath)
+      && index.unique === spec.unique && index.multiEntry === spec.multiEntry;
+  });
 }
 
 /**
@@ -174,27 +195,22 @@ export interface DbWriteOutcome {
  *
  * 清空与写入必须在同一事务中：分开执行时，`clear` 成功后写入失败会留下一个**空库**，
  * 代价高于保持原样；同一事务中任一步出错，整库回滚到写入前的状态。
- * 清的是库里所有仓库（包括包内没列出的），记录集合才等于包内那一刻。
+ * 一般库清空所有仓。结构由模组管理的库只清空本次可写入的仓。
  *
  * 排入写请求期间的同步异常必须主动 `abort`：Promise 被拒绝不等于事务回滚，
  * 已排入的 `clear` 仍会提交。包来自 out-of-line 键的仓库、目标仓库却带 `keyPath` 时，
  * `put(value)` 就会同步抛 `DataError`——不中止的话，报告失败而旧记录已经没了。
  */
-function rewriteStores(db: IDBDatabase, stores: readonly DbStoreDump[], clear = true): Promise<{ records: number; missingStores: string[] }> {
+function rewriteStores(db: IDBDatabase, stores: readonly DbStoreDump[], clear: boolean, existingOnly = false): Promise<DbWriteOutcome> {
   return new Promise((resolve, reject) => {
-    const missingStores: string[] = [];
-    const present: DbStoreDump[] = [];
-    for (const store of stores) {
-      if (db.objectStoreNames.contains(store.name)) present.push(store);
-      else missingStores.push(store.name);
-    }
-    if (missingStores.length > 0) {
+    const present = stores.filter(store => db.objectStoreNames.contains(store.name));
+    if ((!existingOnly && present.length !== stores.length) || new Set(stores.map(store => store.name)).size !== stores.length) {
       reject(messageError('dbSchemaMismatch', db.name));
       return;
     }
-    const names = [...db.objectStoreNames];
+    const names = existingOnly ? present.map(store => store.name) : [...db.objectStoreNames];
     if (names.length === 0) {
-      resolve({ records: 0, missingStores });
+      resolve({ records: 0, missingStores: [], cleared: existingOnly ? false : clear, ...(existingOnly ? { skipped: true } : {}) });
       return;
     }
     let tx: IDBTransaction;
@@ -205,27 +221,21 @@ function rewriteStores(db: IDBDatabase, stores: readonly DbStoreDump[], clear = 
       return;
     }
     let records = 0;
-    tx.oncomplete = () => resolve({ records, missingStores });
+    let writtenStores = 0;
+    tx.oncomplete = () => resolve({
+      records, missingStores: [], cleared: clear && (!existingOnly || writtenStores > 0),
+      ...(existingOnly && writtenStores === 0 ? { skipped: true } : {}),
+    });
     tx.onerror = () => reject(tx.error ?? new Error('write failed'));
     tx.onabort = () => reject(tx.error ?? new Error('write aborted'));
     try {
-      const unique = new Set<string>();
-      for (const source of stores) {
-        const target = tx.objectStore(source.name);
-        if (unique.has(source.name) || JSON.stringify(target.keyPath) !== JSON.stringify(source.keyPath)
-          || target.autoIncrement !== source.autoIncrement
-          || target.indexNames.length !== source.indexes.length
-          || new Set(source.indexes.map(index => index.name)).size !== source.indexes.length) throw messageError('dbSchemaMismatch', db.name);
-        unique.add(source.name);
-        for (const spec of source.indexes) {
-          if (!target.indexNames.contains(spec.name)) throw messageError('dbSchemaMismatch', db.name);
-          const index = target.index(spec.name);
-          if (JSON.stringify(index.keyPath) !== JSON.stringify(spec.keyPath)
-            || index.unique !== spec.unique || index.multiEntry !== spec.multiEntry) throw messageError('dbSchemaMismatch', db.name);
-        }
+      const writable = present.filter(source => schemaMatches(tx.objectStore(source.name), source, existingOnly));
+      if (!existingOnly && writable.length !== present.length) throw messageError('dbSchemaMismatch', db.name);
+      if (clear) {
+        const clearNames = existingOnly ? writable.map(store => store.name) : names;
+        for (const name of clearNames) tx.objectStore(name).clear();
       }
-      if (clear) for (const name of names) tx.objectStore(name).clear();
-      for (const store of present) {
+      for (const store of writable) {
         const objectStore = tx.objectStore(store.name);
         const inline = objectStore.keyPath !== null;
         for (const record of store.records) {
@@ -234,6 +244,7 @@ function rewriteStores(db: IDBDatabase, stores: readonly DbStoreDump[], clear = 
           records++;
         }
       }
+      writtenStores = writable.length;
     } catch (error) {
       abortQuietly(tx);
       reject(error);
@@ -248,8 +259,23 @@ function rewriteStores(db: IDBDatabase, stores: readonly DbStoreDump[], clear = 
  * 不删库是因为宿主常常一直开着连接，`deleteDatabase` 会一直等待，
  * 之后任何 `open` 都排在它后面永不返回；而删库能补的结构（版本、缺的仓、索引）
  * 在已存在的库上本来也改不了。库不存在时才按包内版本与结构建，索引那时才建得出来。
+ * 名单内的库由模组建库，恢复只打开已有的库。
  */
 export async function writeDatabase(dump: DbDump, options: { recreate?: boolean } = {}): Promise<DbWriteOutcome> {
+  const clear = options.recreate === true;
+  const existingOnly = EXISTING_STORES_ONLY.has(dump.name);
+  if (existingOnly || clear) {
+    const existing = await openDb(dump.name);
+    if (existing) {
+      try {
+        return await rewriteStores(existing, dump.stores, clear, existingOnly);
+      } finally {
+        close(existing);
+      }
+    }
+    if (existingOnly) return { records: 0, missingStores: [], cleared: false, skipped: true };
+  }
+
   const specs: StoreSpec[] = dump.stores.map(store => ({
     name: store.name,
     keyPath: store.keyPath,
@@ -257,24 +283,11 @@ export async function writeDatabase(dump: DbDump, options: { recreate?: boolean 
     indexes: store.indexes,
   }));
 
-  if (options.recreate) {
-    const existing = await openDb(dump.name);
-    if (existing) {
-      try {
-        const outcome = await rewriteStores(existing, dump.stores);
-        return { ...outcome, cleared: true };
-      } finally {
-        close(existing);
-      }
-    }
-  }
-
   const db = await ensureDb(dump.name, dump.version, specs);
   if (!db) throw messageError('openDbFailed', dump.name);
 
   try {
-    const outcome = await rewriteStores(db, dump.stores, options.recreate === true);
-    return { ...outcome, cleared: options.recreate === true };
+    return await rewriteStores(db, dump.stores, clear);
   } finally {
     close(db);
   }

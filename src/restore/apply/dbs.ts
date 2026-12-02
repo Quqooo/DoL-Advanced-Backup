@@ -226,6 +226,10 @@ export async function applyDbs(state: ApplyState): Promise<void> {
         { form: 'db', value: decoded },
         { recreate: replacesDb(state.plan.mode) },
       );
+      if (outcome.skipped) {
+        bump(state.report, item, 'skipped');
+        continue;
+      }
       if (outcome.missingStores && outcome.missingStores.length > 0) {
         // 库已存在就不能升版本：这些仓库里的记录一条都没写进去，不能算「已恢复」
         fail(
