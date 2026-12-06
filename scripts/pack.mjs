@@ -8,7 +8,8 @@ const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 
 const entries = {};
 const names = (await readdir(dist)).filter(name => !name.endsWith('.zip')).sort();
-const mtime = new Date('1980-01-01T00:00:00.000Z');
+// fflate 用本地日期字段写 ZIP 时间戳，固定为本地 1980 年元旦零点。
+const mtime = new Date(1980, 0, 1);
 for (const name of names) {
   entries[name] = [new Uint8Array(await readFile(path.join(dist, name))), { mtime }];
 }
