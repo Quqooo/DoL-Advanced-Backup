@@ -128,11 +128,14 @@ export async function writeSaves(
   if (!db) throw messageError('openSaveDbFailed');
   try {
     const written = new Set<number>();
+    // 手动槽没有数量上限：逐条 `find` / `some` 会变成平方级，这里先按槽号索引一次
+    const detailBySlot = new Map(details.map(item => [item.slot, item]));
+    const saveSlots = new Set(saves.map(record => record.slot));
     await saveTransaction(db, (saveStore, detailStore, tx, reject) => {
       const put = (record: SaveRecord): void => {
         try {
           saveStore.put(record);
-          const detail = details.find(item => item.slot === record.slot);
+          const detail = detailBySlot.get(record.slot);
           if (detail) detailStore.put(detail);
           else if (!missing && options.removeMissingDetails) detailStore.delete(record.slot);
           written.add(record.slot);
@@ -149,7 +152,7 @@ export async function writeSaves(
         }
       }
       for (const detail of details) {
-        if (!missing && !saves.some(record => record.slot === detail.slot)) detailStore.put(detail);
+        if (!missing && !saveSlots.has(detail.slot)) detailStore.put(detail);
       }
     });
     return written;

@@ -26,6 +26,9 @@ export async function applySaves(state: ApplyState): Promise<void> {
   const writes: SaveRecord[] = [];
   const detailWrites: SaveRecord[] = [];
   const applied: Item[] = [];
+  // 手动槽没有数量上限：逐条在分区里查找会变成平方级，先按槽号索引
+  const recordBySlot = new Map(section.saves.map(entry => [entry.slot, entry]));
+  const detailBySlot = new Map(section.details.map(entry => [entry.slot, entry]));
 
   let seen = 0;
   const pause = progressPause();
@@ -40,12 +43,12 @@ export async function applySaves(state: ApplyState): Promise<void> {
       bump(state.report, item, 'skipped');
       continue;
     }
-    const record = section.saves.find(entry => entry.slot === slot);
+    const record = recordBySlot.get(slot);
     if (!record) {
       bump(state.report, item, 'skipped');
       continue;
     }
-    const detail = section.details.find(entry => entry.slot === slot);
+    const detail = detailBySlot.get(slot);
     const data = asRecord(createDecoder(state.format, state.resolve).decode(record.data));
     if (!data) {
       fail(state.report, 'saves', item.addr, messageError('saveUndecodable'));
