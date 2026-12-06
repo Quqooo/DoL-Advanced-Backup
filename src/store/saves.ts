@@ -28,10 +28,20 @@ function writeTarget(): string {
   return name;
 }
 
+/**
+ * 槽号只收非负安全整数。
+ *
+ * `slot` 是仓库主键，游戏只写这种键；小数、负数或超范围的值造出的地址无法解析，
+ * 会让整组采集失败（`save:idb/1.5` 不是合法地址），而它们本来也不是可读的存档。
+ */
+function isSlotKey(slot: unknown): slot is number {
+  return typeof slot === 'number' && Number.isSafeInteger(slot) && slot >= 0;
+}
+
 function normalize(records: unknown[]): SaveRecord[] {
   return records
     .filter((record): record is SaveRecord => {
-      return typeof record === 'object' && record !== null && typeof (record as SaveRecord).slot === 'number';
+      return typeof record === 'object' && record !== null && isSlotKey((record as SaveRecord).slot);
     })
     .map(record => ({ slot: record.slot, data: (record.data ?? {}) as Record<string, unknown> }))
     .sort((left, right) => left.slot - right.slot);
@@ -61,7 +71,8 @@ export async function listSaveSlots(): Promise<number[]> {
   if (!db) return [];
   try {
     const keys = await request(db.transaction(SAVE_STORE, 'readonly').objectStore(SAVE_STORE).getAllKeys());
-    return keys.filter((key): key is number => typeof key === 'number').sort((a, b) => a - b);
+    // 与 `normalize` 同一条判据：坏键无法构成地址，列出来只会让兜底枚举把它变成无效条目
+    return keys.filter((key): key is number => isSlotKey(key)).sort((a, b) => a - b);
   } finally {
     close(db);
   }
