@@ -107,10 +107,13 @@ export function dependencyWarnings(
       const active = candidates.filter(candidate => candidate.enabled);
       const results = active.map(candidate => typeof candidate.version === 'string' && candidate.version
         ? match(candidate.version, version) : undefined);
+      // 同一名字可能有多份（不同存储名、远程与本地各一份）：只要有一份满足就算满足。
+      // 没有一份满足时，只有全部都能判定为不符合才报版本不符；有读不到版本的候选就只能说无法确认。
       const reason = candidates.length === 0 ? 'missing'
         : active.length === 0 ? 'disabled'
-        : results.includes(false) ? 'version'
-        : results.includes(undefined) ? 'unknown' : null;
+        : results.includes(true) ? null
+        : results.includes(undefined) ? 'unknown'
+        : 'version';
       if (reason) {
         const versions = [...new Set(active.flatMap((candidate, index) =>
           results[index] === false && candidate.version ? [candidate.version] : []))];
