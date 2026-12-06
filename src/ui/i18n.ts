@@ -701,7 +701,6 @@ const ZH: Strings = {
     bundleSectionShape: path => `${path} 的分区格式不正确`,
     restoreEmpty: '包内没有可恢复的条目',
     // 写入
-    dbMissingStores: stores => `缺少仓库 ${stores}`,
     modVerifyFailed: '校验失败：长度或哈希不符',
     'modDependency.missing': (mod, name, range) => `${mod} 需要 ${name}（${range}）。按当前选择，恢复后预计缺少此依赖。`,
     'modDependency.disabled': (mod, name, range) => `${mod} 需要 ${name}（${range}）。按当前选择，恢复后此依赖预计处于禁用状态。`,
@@ -1154,7 +1153,6 @@ const EN: Strings = {
     bundleSectionShape: path => `The section format for ${path} is invalid`,
     restoreEmpty: 'The pack has nothing to restore',
     // 写入
-    dbMissingStores: stores => `Missing object stores: ${stores}`,
     modVerifyFailed: 'Check failed: size or hash does not match',
     'modDependency.missing': (mod, name, range) => `${mod} requires ${name} (${range}). Based on your selection, this dependency is expected to be missing after restore.`,
     'modDependency.disabled': (mod, name, range) => `${mod} requires ${name} (${range}). Based on your selection, this dependency is expected to be disabled after restore.`,

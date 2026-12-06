@@ -230,16 +230,6 @@ export async function applyDbs(state: ApplyState): Promise<void> {
         bump(state.report, item, 'skipped');
         continue;
       }
-      if (outcome.missingStores && outcome.missingStores.length > 0) {
-        // 库已存在就不能升版本：这些仓库里的记录一条都没写进去，不能算「已恢复」
-        fail(
-          state.report,
-          categoryOfGroup(item.group),
-          name,
-          messageError('dbMissingStores', outcome.missingStores.join(', ')),
-        );
-        continue;
-      }
       // 图像包的三个库在启动时读一次：写完不重载，启用 / 禁用与清单都不会变
       if (group !== null) state.report.needsReload = true;
       state.writtenDbs.add(name);

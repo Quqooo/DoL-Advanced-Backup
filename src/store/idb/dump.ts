@@ -166,8 +166,6 @@ export async function openDbReader(name: string, onRead?: (records: number) => v
 export interface DbWriteOutcome {
   /** 实际写入的记录数 */
   records: number;
-  /** 包里列了、库里没有的仓库；库已存在就不能升版本，恢复层据此记失败 */
-  missingStores: string[];
   /** 覆盖 / 干净恢复走的是「清空仓库」而不是「删库重建」 */
   cleared: boolean;
   /** 名单内的库在本机没有可写入的仓。 */
@@ -210,7 +208,7 @@ function rewriteStores(db: IDBDatabase, stores: readonly DbStoreDump[], clear: b
     }
     const names = existingOnly ? present.map(store => store.name) : [...db.objectStoreNames];
     if (names.length === 0) {
-      resolve({ records: 0, missingStores: [], cleared: existingOnly ? false : clear, ...(existingOnly ? { skipped: true } : {}) });
+      resolve({ records: 0, cleared: existingOnly ? false : clear, ...(existingOnly ? { skipped: true } : {}) });
       return;
     }
     let tx: IDBTransaction;
@@ -223,7 +221,7 @@ function rewriteStores(db: IDBDatabase, stores: readonly DbStoreDump[], clear: b
     let records = 0;
     let writtenStores = 0;
     tx.oncomplete = () => resolve({
-      records, missingStores: [], cleared: clear && (!existingOnly || writtenStores > 0),
+      records, cleared: clear && (!existingOnly || writtenStores > 0),
       ...(existingOnly && writtenStores === 0 ? { skipped: true } : {}),
     });
     tx.onerror = () => reject(tx.error ?? new Error('write failed'));
@@ -273,7 +271,7 @@ export async function writeDatabase(dump: DbDump, options: { recreate?: boolean 
         close(existing);
       }
     }
-    if (existingOnly) return { records: 0, missingStores: [], cleared: false, skipped: true };
+    if (existingOnly) return { records: 0, cleared: false, skipped: true };
   }
 
   const specs: StoreSpec[] = dump.stores.map(store => ({

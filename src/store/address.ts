@@ -63,8 +63,6 @@ export interface WriteOptions {
 export interface WriteOutcome {
   /** 写入的条目数；整库按记录数算 */
   count: number;
-  /** 库已存在、包内却多出仓库：不能升版本，恢复层据此记失败 */
-  missingStores?: string[];
   /** 干净恢复走的是「清空仓库」而不是「删库重建」 */
   cleared?: boolean;
   skipped?: true;
@@ -93,7 +91,6 @@ export async function writeAddr(
       const outcome = await writeDatabase(payload.value, options);
       return {
         count: outcome.records,
-        ...(outcome.missingStores.length > 0 ? { missingStores: outcome.missingStores } : {}),
         ...(outcome.cleared ? { cleared: true } : {}),
         ...(outcome.skipped ? { skipped: true } : {}),
       };
