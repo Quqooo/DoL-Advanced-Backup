@@ -265,42 +265,6 @@ export async function openModReader({ idb = true } = {}): Promise<ModReader> {
   };
 }
 
-/**
- * 按名取若干模组包，两层副本都带上。
- *
- * 导出只勾了几个模组时，`readIdbMods()` 会把整库里几十上百 MB 的包全读出来；
- * 这里一次开库、一个事务发 N 个 get，只要选中的那几份。
- * `origin` 与 `shadow` 需要「两层各有没有」，所以不能只调 `readModValue`。
- */
-export async function readModEntries(names: readonly string[]): Promise<Map<string, ModEntry>> {
-  const keys = modKeys();
-  const out = new Map<string, ModEntry>();
-  if (names.length === 0) return out;
-
-  const db = await openDb(keys.db);
-  if (db) {
-    try {
-      const tx = db.transaction(keys.store, 'readonly');
-      const store = tx.objectStore(keys.store);
-      const pending = names.map(async name => {
-        const value = await request(store.get(`${keys.prefix}${name}`));
-        if (typeof value !== 'string' && !(value instanceof Uint8Array)) return;
-        out.set(name, { ...(out.get(name) ?? {}), idb: value as ModValue });
-      });
-      await Promise.all(pending);
-    } finally {
-      close(db);
-    }
-  }
-
-  for (const name of names) {
-    const value = readLocalMod(name, keys);
-    if (value === undefined) continue;
-    out.set(name, { ...(out.get(name) ?? {}), local: value });
-  }
-  return out;
-}
-
 /** localStorage 层始终是 base64 文本 */
 export function readLocalMods(): LocalMods {
   const keys = localModKeys();
@@ -334,20 +298,6 @@ export async function writeModValue(name: string, value: ModValue): Promise<void
   const { db, store } = await modDb();
   try {
     await putRecords(db, store, [{ key: `${modKeys().prefix}${name}`, value }]);
-  } finally {
-    close(db);
-  }
-}
-
-/** 值在不在（两层副本任一）：镜像的「已删除」要区分「删掉了」与「本来就没有」 */
-export async function hasModValue(name: string): Promise<boolean> {
-  const keys = modKeys();
-  if (readKey(`${keys.localPrefix}${name}`) !== null) return true;
-  const db = await openDb(keys.db);
-  if (!db) return false;
-  try {
-    const store = db.transaction(keys.store, 'readonly').objectStore(keys.store);
-    return (await request(store.get(`${keys.prefix}${name}`))) !== undefined;
   } finally {
     close(db);
   }
