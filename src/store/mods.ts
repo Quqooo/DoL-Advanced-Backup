@@ -204,23 +204,6 @@ export function prefersBinary(type: ModValueType, loaderVersion: string): boolea
   return minor >= 60;
 }
 
-/** 只取一条模组包：读 boot.json 之类的元信息时不必把整库拉出来 */
-export async function readModValue(name: string): Promise<ModValue | undefined> {
-  const keys = modKeys();
-  const db = await openDb(keys.db);
-  if (db) {
-    try {
-      const value = await request(
-        db.transaction(keys.store, 'readonly').objectStore(keys.store).get(`${keys.prefix}${name}`),
-      );
-      if (typeof value === 'string' || value instanceof Uint8Array) return value;
-    } finally {
-      close(db);
-    }
-  }
-  return readLocalMod(name, keys);
-}
-
 export interface ModEntry {
   /** IndexedDB 层的那一份 */
   idb?: ModValue;
