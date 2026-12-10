@@ -1,3 +1,4 @@
+import { isSaveSlot } from './address';
 import { isRecord } from './guards';
 import type { ModDependency } from './mod-dependencies';
 
@@ -189,11 +190,6 @@ function isCount(value: unknown): value is number {
   return isFiniteNumber(value) && value >= 0;
 }
 
-/** 槽号是 IDB 主键，必须是非负整数。`isCount` 允许 1.5，会在建树时导致分组失败 */
-function isSlot(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
-}
-
 /** 索引只校验形状：字段语义（地址是否合法、槽号是否重复）留给建树那一层 */
 function parseIndex(raw: unknown): ManifestIndex | null {
   if (!isRecord(raw)) return null;
@@ -204,7 +200,7 @@ function parseIndex(raw: unknown): ManifestIndex | null {
     if (!isRecord(key) || typeof key.a !== 'string' || !isCount(key.b)) return null;
   }
   for (const save of saves) {
-    if (!isRecord(save) || !isSlot(save.slot) || !isCount(save.b)) return null;
+    if (!isRecord(save) || !isSaveSlot(save.slot) || !isCount(save.b)) return null;
     if (save.title !== undefined && typeof save.title !== 'string') return null;
     // 时间戳（Unix 纪元前）和宿主存档 ID 都可能合法为负，不是大小或计数。
     if (save.date !== undefined && !isFiniteNumber(save.date)) return null;

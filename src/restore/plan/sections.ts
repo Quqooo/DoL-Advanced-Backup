@@ -1,3 +1,4 @@
+import { isSaveSlot } from '../../core/address';
 import { parseJson } from '../../core/json';
 import { hasOwn, isRecord } from '../../core/guards';
 import { messageError } from '../../core/error';
@@ -34,8 +35,7 @@ function isKeysSection(value: unknown): value is KeysSection {
 }
 
 function isSaveRecord(value: unknown): boolean {
-  return isRecord(value) && typeof value.slot === 'number' && Number.isInteger(value.slot) && value.slot >= 0
-    && hasOwn(value, 'data');
+  return isRecord(value) && isSaveSlot(value.slot) && hasOwn(value, 'data');
 }
 
 function isNullableString(value: unknown): boolean {

@@ -71,6 +71,11 @@ export function saveAddr(slot: number): string {
   return `save:idb/${slot}`;
 }
 
+/** 槽号必须能经 JSON 和地址往返，且不会与相邻的 IndexedDB 主键混同。 */
+export function isSaveSlot(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
 /** 旧式存档两键：缺一个游戏就分不清引擎，只能整体迁移 */
 export const LEGACY_SAVE_ADDR = 'save:legacy';
 
@@ -116,7 +121,8 @@ export function parseAddr(addr: string): ParsedAddr | null {
         const engine = rest.slice(0, slash);
         const slot = rest.slice(slash + 1);
         if (engine !== 'idb' || !/^\d+$/.test(slot)) return null;
-        return { scheme: 'save', engine: 'idb', slot: Number(slot) };
+        const slotNumber = Number(slot);
+        return isSaveSlot(slotNumber) ? { scheme: 'save', engine: 'idb', slot: slotNumber } : null;
       }
       case 'modlist':
         return rest === 'order' || rest === 'hidden' ? { scheme: 'modlist', list: rest } : null;
