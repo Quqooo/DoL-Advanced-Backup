@@ -53,7 +53,7 @@ function chinesePart(manifest: Manifest, selfRestore: boolean, nativeSaves: bool
     ...(selfRestore
       ? [
           '  boot.json            模组元信息：这个包本身就是一个 ModLoader 模组',
-          '  advanced-backup.js   恢复脚本，与高级备份正本是同一份',
+          '  advanced-backup.js   恢复脚本，与「高级备份」模组中的脚本一致',
         ]
       : []),
     '  mapping.json         外部模组数据的分组映射；恢复页据此显示分组名',
@@ -64,7 +64,7 @@ function chinesePart(manifest: Manifest, selfRestore: boolean, nativeSaves: bool
     '  mods.json            模组的启用顺序与禁用列表',
     '  mods/*.zip           模组本体，可直接拖进 ModLoader 的模组管理器',
     '  mods/*.modpack       同上，但原包是 ModLoader 的 ModPack 容器，按原样保留',
-    '  data/*.bin           无法命名的二进制，文件名是内容哈希的前 16 位',
+    '  data/*.bin           二进制数据文件，按内容哈希前 16 位命名',
     '',
     '本次包含的分区',
     sectionLines(manifest, '项', '条记录'),
@@ -72,8 +72,8 @@ function chinesePart(manifest: Manifest, selfRestore: boolean, nativeSaves: bool
     ...(selfRestore
       ? [
           '当作模组加载',
-          '  这个包本身就是一个 ModLoader 模组。把它拖进模组管理器，重载后会在最早期弹出恢复选择。',
-          '  选完任何一种方式后，包会卸载自己。正本已安装时由正本提供面板；未安装时到此为止。',
+          '  这个备份包本身就是一个 ModLoader 模组。把它拖进模组管理器，重载游戏后会在启动时弹出恢复选项。',
+          '  完成恢复后，备份包会自动卸载。如果已安装「高级备份」模组，之后仍可通过模组面板管理备份。',
           '  不需要这个能力时，在导出前取消「可自恢复」勾选。',
           '',
         ]
@@ -111,7 +111,7 @@ function englishPart(manifest: Manifest, selfRestore: boolean, nativeSaves: bool
     ...(selfRestore
       ? [
           '  boot.json            Mod metadata: this pack is itself a ModLoader mod',
-          '  advanced-backup.js   Restore script, identical to the one in the main mod',
+          '  advanced-backup.js   Restore script, matching the Advanced Backup mod',
         ]
       : []),
     '  mapping.json         Group mapping for mod data. The restore tab uses it for group names',
@@ -122,7 +122,7 @@ function englishPart(manifest: Manifest, selfRestore: boolean, nativeSaves: bool
     '  mods.json            Mod load order and disabled list',
     '  mods/*.zip           Mod files. Drag them into the ModLoader mod manager',
     '  mods/*.modpack       Same, but the original was a ModPack container and is kept as-is',
-    '  data/*.bin           Unnamed binary data. The file name is the first 16 characters of the content hash',
+    '  data/*.bin           Binary data files, named by the first 16 characters of their content hash',
     '',
     'Sections in this pack',
     sectionLines(manifest, 'entries', 'records'),
@@ -130,8 +130,8 @@ function englishPart(manifest: Manifest, selfRestore: boolean, nativeSaves: bool
     ...(selfRestore
       ? [
           'Load as a mod',
-          '  This pack is itself a ModLoader mod. Drag it into the mod manager. After a reload, the restore choice appears at the earliest stage.',
-          '  After you pick a mode, the pack uninstalls itself. If the main mod is installed, it provides the panel. If not, the restore ends here.',
+          '  This backup pack is itself a ModLoader mod. Drag it into the mod manager, then reload the game to open the restore prompt on startup.',
+          '  After restoring, the backup pack uninstalls itself. If the Advanced Backup mod is installed, you can continue managing backups from its panel.',
           '  To skip this, clear the Self-Restoring option before export.',
           '',
         ]
