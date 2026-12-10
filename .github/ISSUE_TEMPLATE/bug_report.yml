@@ -1,0 +1,70 @@
+name: 问题反馈 / Bug Report
+description: 反馈备份、恢复、快照或界面中的异常 / Report a bug in backup, restore, snapshots, or UI
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: checkboxes
+    id: latest-release
+    attributes:
+      label: 提交前确认 / Before submitting
+      options:
+        - label: 我已在最新发行版中复现此问题，确认尚未修复 / I have reproduced this on the latest release and confirmed it is not yet fixed
+          required: true
+        - label: 此问题不是因 DoL 存档结构改变引发的 / This issue is not caused by changes in DoL's save storage structure
+          required: false
+        - label: 此问题不是因其他模组被恢复到不兼容的游戏版本导致的 / This issue is not caused by other mods being restored into an incompatible game version
+          required: false
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: 运行环境 / Environment
+      options:
+        - 桌面浏览器 / Desktop browser
+        - 安卓应用 / Android app
+        - 其他 / Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: versions
+    attributes:
+      label: 版本信息 / Versions
+      description: 请填写游戏、ModLoader 和本模组的版本号 / Provide game, ModLoader, and mod versions
+      placeholder: |
+        - DoL:
+        - ModLoader:
+        - Advanced Backup:
+        - Browser / Device:
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 触发场景 / Area
+      options:
+        - 备份导出 / Backup export
+        - 从文件或快照恢复 / Restore from file or snapshot
+        - 自恢复包启动 / Self-restoring pack boot
+        - 快照管理 / Snapshots
+        - 界面或语言 / UI or language
+        - 其他 / Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 现象与复现步骤 / Description & steps to reproduce
+      description: 简述操作步骤、预期结果与实际结果；如涉及恢复，请注明恢复模式（合并 / 覆盖 / 补缺 / 干净）及打包选项 / Describe steps, expected vs. actual result, and the restore mode or pack options if relevant
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 报错信息或截图 / Error messages or screenshots
+      description: 可直接粘贴弹窗报错、浏览器控制台（F12）日志，或拖入截图 / Paste dialog errors, browser console (F12) logs, or drag screenshots here
+    validations:
+      required: false

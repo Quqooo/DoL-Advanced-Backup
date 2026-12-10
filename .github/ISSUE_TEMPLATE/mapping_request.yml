@@ -1,0 +1,47 @@
+name: 模组数据映射请求 / Mod Mapping Request
+description: 请求将第三方模组的存储数据加入内置映射表 / Request adding a third-party mod's storage data to the built-in mapping table
+title: "[Mapping] "
+labels: ["mapping"]
+body:
+  - type: checkboxes
+    id: latest-release
+    attributes:
+      label: 提交前确认 / Before submitting
+      options:
+        - label: 我已在最新发行版中确认该模组的数据尚未收录进内置映射表 / I have checked the latest release and confirmed this mod's data is not yet in the built-in mapping table
+          required: true
+
+  - type: input
+    id: mod-name
+    attributes:
+      label: 模组名称与来源链接 / Mod name and link
+      placeholder: 例如：ModName (https://...)
+    validations:
+      required: true
+
+  - type: input
+    id: boot-name
+    attributes:
+      label: boot.json 中的 name（及 alias） / Mod name (and alias) in boot.json
+      description: 如有，请填写以用于准确匹配模组身份 / Used to match the mod identity accurately if available
+    validations:
+      required: false
+
+  - type: textarea
+    id: storage-keys
+    attributes:
+      label: 存储键名或 IndexedDB 库名 / Storage keys or IndexedDB database names
+      description: 可直接从「高级备份」面板的「其他」分组中复制 / You can copy these from the "Other" group in the Advanced Backup panel
+      placeholder: |
+        - localStorage / sessionStorage:
+        - IndexedDB:
+    validations:
+      required: false
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: 补充说明 / Additional notes
+      description: 可说明各键或库的用途（如设置、缓存、存档等），以便补充显示标签 / Optional notes on what each key or database stores (e.g., settings, cache, saves)
+    validations:
+      required: false

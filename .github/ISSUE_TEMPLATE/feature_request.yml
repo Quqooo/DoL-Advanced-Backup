@@ -1,0 +1,28 @@
+name: 功能建议 / Feature Request
+description: 提出新功能或现有交互的改进建议 / Suggest a new feature or an improvement
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: checkboxes
+    id: latest-release
+    attributes:
+      label: 提交前确认 / Before submitting
+      options:
+        - label: 我已在最新发行版中确认此功能尚未提供 / I have checked the latest release and confirmed this feature is not yet available
+          required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景或痛点 / Use case or problem
+      description: 描述你希望解决的问题或遇到的不便 / Describe the problem you want to solve or the scenario you encountered
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的效果 / Proposed behavior
+      description: 可选：描述你希望它如何工作 / Optional: describe how you would expect it to work
+    validations:
+      required: false
