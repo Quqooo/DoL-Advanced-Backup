@@ -183,21 +183,22 @@ export async function readSections(
 
 /** 真正的载荷地址必须与索引相同且唯一，不能以数量相等代替。 */
 export function verifySectionIndex(bundle: Bundle, sections: PackageSections): void {
-  const same = (actual: readonly (string | number)[], expected: readonly (string | number)[]): void => {
+  const same = <T extends string | number>(actual: readonly T[], expected: readonly T[]): Set<T> => {
     const addresses = new Set(actual);
     if (addresses.size !== actual.length || new Set(expected).size !== expected.length
       || actual.length !== expected.length || expected.some(addr => !addresses.has(addr))) throw messageError('bundleAddressMismatch');
+    return addresses;
   };
   const index = bundle.manifest.index;
   same((sections.keys?.items ?? []).map(item => item.a), index.keys.map(item => item.a));
-  same((sections.saves?.saves ?? []).map(item => item.slot), index.saves.map(item => item.slot));
+  const saveSlots = same((sections.saves?.saves ?? []).map(item => item.slot), index.saves.map(item => item.slot));
   // v3 的库名在分区元数据上（没有整库骨架可读），v1/v2 从骨架取
   const dbNames = bundle.manifest.format >= 3
     ? [...sectionDirectory(bundle.manifest).databases.keys()]
     : (sections.idb?.dbs ?? []).map(item => item.name);
   same(dbNames, index.dbs.map(item => item.name));
   const details = (sections.saves?.details ?? []).map(item => item.slot);
-  if (new Set(details).size !== details.length || details.some(slot => !index.saves.some(item => item.slot === slot))
+  if (new Set(details).size !== details.length || details.some(slot => !saveSlots.has(slot))
     || Boolean(sections.saves?.legacy?.saves !== null && sections.saves?.legacy?.saves !== undefined) !== index.legacy) throw messageError('bundleAddressMismatch');
   for (const db of sections.idb?.dbs ?? []) {
     const names = db.stores.map(store => store.name);

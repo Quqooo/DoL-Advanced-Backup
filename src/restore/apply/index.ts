@@ -61,6 +61,9 @@ async function validatePayloads(
     if (!item) throw messageError('bundleAddressMismatch');
     if (item.kind === 'save' || item.kind === 'idb') payloads.push(item);
   }
+  const saves = payloads.some(item => item.kind === 'save') ? plan.sections.saves : undefined;
+  const saveBySlot = new Map(saves?.saves.map(record => [record.slot, record]));
+  const detailBySlot = new Map(saves?.details.map(record => [record.slot, record]));
 
   // 单库覆盖后立即消费预检对象。多选会让对象图在其他校验或写入期间驻留。
   const only = payloads[0];
@@ -88,9 +91,10 @@ async function validatePayloads(
     const refs = new Set<string>();
     if (item.kind === 'save') {
       const slot = slotOfAddr(addr);
-      const record = plan.sections.saves?.saves.find(record => record.slot === slot);
+      if (slot === null) throw messageError('bundleAddressMismatch');
+      const record = saveBySlot.get(slot);
       if (!record) throw messageError('bundleAddressMismatch');
-      const detail = plan.sections.saves?.details.find(record => record.slot === slot);
+      const detail = detailBySlot.get(slot);
       const path = `save/${slot}`;
       collectBlobRefs(record.data, refs, path);
       if (detail) collectBlobRefs(detail.data, refs, `${path}/details`);
