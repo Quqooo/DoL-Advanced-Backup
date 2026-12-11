@@ -37,6 +37,8 @@ npm run test:game:matrix  # 逐版运行完整宿主回归
 
 冒烟用例从面板下载 ZIP，经恢复页重新导入，再独立读取游戏存储核对结果。完整回归还覆盖存档弹窗、选择预设、会话存储、ZIP 和 ZSTD、恢复范围与失败处理、快照、库结构、包内映射、自恢复包和 ModLoader 装包兼容。可用 `AB_BSDTAR` 指定额外验证第三方解包的 bsdtar，Windows 默认使用系统自带的 tar。失败时运行产物留在 `test-output/Cache/`。
 
+原生存档用例随 `npm run test:game` 运行，也可单独执行 `node --test tests/game/native-save.test.mjs`。用例对照同一槽位的模组副本和游戏原生导出，再用原版文件选择器导入模组副本。
+
 矩阵读取同级 `games/manifest.json`。从 `0.4.3.3-chs-alpha2.2.0` 起，与 DoLModLoaderBuild 同源、正文未汉化的 chs 本体可作为官方等价宿主。矩阵按清单加载对应的图片包或同目录图片。0.4.2.7 使用包含 ModLoader 的独立 official 构建。也可以显式选择清单中的其他 ModLoader 构建。
 
 ```sh
