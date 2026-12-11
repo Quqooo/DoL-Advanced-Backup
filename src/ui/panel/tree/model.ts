@@ -210,6 +210,8 @@ function sortEntries(entries: Node[]): void {
   const labels = new Map<LeafNode, string>();
   const title = (node: Node): string => {
     if (node.kind === 'group') return node.title;
+    if (node.item.label != null && node.item.kind !== 'save' && node.item.kind !== 'save-legacy'
+      && node.item.kind !== 'mod-list') return node.item.label;
     let label = labels.get(node);
     if (label === undefined) {
       label = itemLabel(node.item);
