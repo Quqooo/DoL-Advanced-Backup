@@ -219,6 +219,7 @@ export function shapeOf(value: unknown): Shape {
   if (Array.isArray(value)) return { kind: 'array' };
   if (ArrayBuffer.isView(value)) return { kind: 'view' };
   const tag = tagOf(value as object);
+  if (tag === 'Object') return { kind: 'object' };
   if (UNSUPPORTED_TAGS.has(tag)) return { kind: 'unsupported', type: tag };
   if (tag === 'Date') return { kind: 'date' };
   if (tag === 'RegExp') return { kind: 'regexp' };
@@ -282,7 +283,8 @@ export function assertEncodedBudget(value: unknown, basePath = ''): void {
       return;
     }
     for (const key of Object.keys(node as Record<string, unknown>)) {
-      walk((node as Record<string, unknown>)[key], childPath(path, key), depth + 1);
+      const item = (node as Record<string, unknown>)[key];
+      if (item !== null && typeof item === 'object') walk(item, childPath(path, key), depth + 1);
     }
   };
   walk(value, basePath, 0);
@@ -292,11 +294,10 @@ export function assertEncodedBudget(value: unknown, basePath = ''): void {
  * 第一遍扫描：统计每个对象被引用的次数，并在这里发现不支持的类型。
  *
  * 根算一次入边。只有计数大于 1 的节点需要 id；因此常见数据不会因为格式升级多出标记。
- * `seen` 只按对象去重：同一对象的子节点只走一次，但每次遇到都计入边数。
+ * 计数表兼作访问标记：同一对象的子节点只走一次，但每次遇到都计入边数。
  */
 export function countRefs(root: unknown, basePath = ''): WeakMap<object, number> {
   const counts = new WeakMap<object, number>();
-  const seen = new WeakSet<object>();
   let nodes = 0;
 
   /** 所有子节点都经过这里：函数与符号在任何容器里都要当场判不支持，不能等到写入阶段才抛 */
@@ -305,9 +306,9 @@ export function countRefs(root: unknown, basePath = ''): WeakMap<object, number>
       unsupported(typeof value === 'function' ? 'Function' : 'Symbol', path);
     }
     if (typeof value !== 'object' || value === null) return;
-    counts.set(value, (counts.get(value) ?? 0) + 1);
-    if (seen.has(value)) return;
-    seen.add(value);
+    const previous = counts.get(value) ?? 0;
+    counts.set(value, previous + 1);
+    if (previous) return;
     visit(value, path, depth + 1);
   };
 
@@ -370,7 +371,6 @@ export function countRefs(root: unknown, basePath = ''): WeakMap<object, number>
 
   if (typeof root === 'object' && root !== null) {
     counts.set(root, 1);
-    seen.add(root);
     visit(root, basePath, 0);
   } else if (typeof root === 'function' || typeof root === 'symbol') {
     unsupported(typeof root === 'function' ? 'Function' : 'Symbol', basePath);

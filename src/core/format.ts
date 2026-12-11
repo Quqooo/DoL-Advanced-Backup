@@ -79,6 +79,8 @@ export function base64ByteLength(text: string): number {
  * 64 KiB 以上在部分引擎上抛 `RangeError`。
  */
 export function bytesToBase64(bytes: Uint8Array): string {
+  const native = (Uint8Array.prototype as Uint8Array & { toBase64?: () => string }).toBase64;
+  if (native) return native.call(bytes);
   let text = '';
   const chunk = 8192;
   for (let index = 0; index < bytes.length; index += chunk) {

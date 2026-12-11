@@ -416,8 +416,13 @@ function encodeNode(value: unknown, blobs: BlobTable, ctx: Context, path: string
       const record = value as Record<string, unknown>;
       const keys = Object.keys(record);
       const reserved = keys.some(key => key.startsWith(PREFIX_TEXT));
-      const values = settleList(keys, key =>
-        encodeNode(record[key], blobs, ctx, childPath(path, key), depth + 1));
+      const values = settleList(keys, key => {
+        const item = record[key];
+        // 标量不需要诊断路径。长字符串仍须检查是否为可提取的图片。
+        if (typeof item === 'number') return encodeNumber(item);
+        if (item === null || typeof item === 'boolean' || (typeof item === 'string' && item.length < DATA_URL_MIN)) return item;
+        return encodeNode(item, blobs, ctx, childPath(path, key), depth + 1);
+      });
       const wrap = (list: unknown[]): Record<string, unknown> => {
         // 编码中的中间对象用空原型：`__proto__` 是普通键，赋值不会改原型
         const body: Record<string, unknown> = Object.create(null);

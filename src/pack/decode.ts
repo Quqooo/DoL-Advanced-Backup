@@ -248,6 +248,21 @@ function createV2(resolve: BlobResolver): Decoder {
     const keys = Object.keys(record);
     // `$ab:id` 与任意类型标记并列，不能当成类型标记本身
     const marker = keys.find(key => key.startsWith(PREFIX) && key !== ID);
+    // 分区由 JSON 解析，所有标记均为可枚举自有键。
+    if (marker === undefined) {
+      const id = readId(record[ID], path);
+      // 普通对象：保留 Object.prototype，`__proto__` 定义为自有数据属性
+      const plain: Record<string, unknown> = {};
+      register(id, plain, path);
+      for (const key of keys) {
+        // `$ab:id` 是标记，不是用户数据；用户数据里的同名键已在编码时转义
+        if (key === ID) continue;
+        const item = record[key];
+        defineKey(plain, key, item !== null && typeof item === 'object'
+          ? decodeNode(item, childPath(path, key), depth + 1) : item);
+      }
+      return plain;
+    }
     // 空洞只能在数组元素位置出现，出现在别处说明包被改过
     if (marker === HOLE) return shape(path);
 
@@ -632,17 +647,7 @@ function createV2(resolve: BlobResolver): Decoder {
       return regexp;
     }
 
-    if (marker !== undefined) throw messageError('valueTagUnknown', marker, path);
-
-    // 普通对象：保留 Object.prototype，`__proto__` 定义为自有数据属性
-    const plain: Record<string, unknown> = {};
-    register(id, plain, path);
-    for (const key of keys) {
-      // `$ab:id` 是标记，不是用户数据；用户数据里的同名键已在编码时转义
-      if (key === ID) continue;
-      defineKey(plain, key, decodeNode(record[key], childPath(path, key), depth + 1));
-    }
-    return plain;
+    throw messageError('valueTagUnknown', marker, path);
   }
 
   function decodeArray(value: unknown[], path: string, depth: number): unknown[] {

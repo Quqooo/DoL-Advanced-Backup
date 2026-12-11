@@ -123,6 +123,14 @@ export function createJsonWriter(sink: JsonSink, chunkSize = DEFAULT_CHUNK): Jso
   };
 
   const string = (text: string): void => {
+    // 短 ASCII 键和值直接写入，避免每个字段都创建视图并调用编码器。
+    if (text.length <= 32 && !/[^\x20-\x7e]|["\\]/.test(text)) {
+      ensure(text.length + 2);
+      buf[at++] = QUOTE;
+      for (let i = 0; i < text.length; i++) buf[at++] = text.charCodeAt(i);
+      buf[at++] = QUOTE;
+      return;
+    }
     if (needsEscape(text)) {
       raw(stringifyJson(text));
       return;
