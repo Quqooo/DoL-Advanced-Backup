@@ -45,3 +45,7 @@ npm run test:game:matrix -- --rename
 ```
 
 重复传入 `--host` 可选择多个版本或清单条目 ID。加 `--rename` 会追加 ModLoader 存储改名变体，`--rename-only` 只运行该变体。日志保存在 `test-output/game-matrix/`，并记录旧加载器的能力跳过项。
+
+## 性能基准
+
+使用 `npm run bench` 运行合成数据基准。测量范围、可复现参数和本地备份包输入见 [性能基准说明](benchmarks/README.md)。

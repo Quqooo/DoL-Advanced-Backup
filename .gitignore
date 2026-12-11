@@ -3,17 +3,3 @@ dist/
 test-output/
 *.log
 docs/
-
-scripts/.git/
-scripts/.gitignore
-scripts/test/
-scripts/bench/
-scripts/bench-*.mjs
-scripts/e2e.mjs
-scripts/e2e-matrix.mjs
-scripts/probes.mjs
-scripts/lib/unit.mjs
-scripts/lib/export-stub.mjs
-scripts/lib/zip-info.mjs
-
-scripts/lib/samegraph.ts

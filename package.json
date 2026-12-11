@@ -13,7 +13,8 @@
     "test:build": "node --test \"tests/build/*.test.mjs\"",
     "test:game": "node --test --test-concurrency=1 \"tests/game/*.test.mjs\"",
     "test:game:smoke": "node --test tests/game/round-trip.test.mjs",
-    "test:game:matrix": "node tests/game/matrix.mjs"
+    "test:game:matrix": "node tests/game/matrix.mjs",
+    "bench": "node benchmarks/run.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
