@@ -238,3 +238,16 @@ test('an explicit keepSelf override still only removes verified copies; local re
   assert.ok(!f.idb.has(IK + 'self') && !f.local.has(LK + 'self'));
   assert.equal(f.local.get(LK + 'two'), Buffer.from(replacement).toString('base64'));
 });
+
+test('注入包重扫隔离元数据，原位置换包后重新识别身份', async t => {
+  const { ctx } = fixture(t);
+  const injected = window.modDataValueZipList = [Buffer.from(own).toString('base64')];
+  const scan = async () => (await modsCollector.collect(ctx)).items.find(item => item.flags?.injected);
+  const first = await scan();
+  first.modAlias.length = 0;
+  assert.equal((await scan()).flags.self, true);
+  injected[0] = Buffer.from(ordinary).toString('base64');
+  const changed = await scan();
+  assert.equal(changed.label, 'FixtureOnly');
+  assert.equal(changed.flags.self, undefined);
+});

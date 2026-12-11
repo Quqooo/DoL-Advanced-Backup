@@ -1,5 +1,5 @@
 import { lsAddr, modAddr } from '../core/address';
-import { modMatches, readBootMeta, type BootMeta } from '../core/bootmeta';
+import { bootMetaOf, modMatches, readBootMeta, type BootMeta } from '../core/bootmeta';
 import { SELF_NAME } from '../core/constants';
 import { base64ByteLength } from '../core/format';
 import { groupOfKnown } from '../core/group';
@@ -14,6 +14,10 @@ import {
 } from '../store/mods';
 import { publishBootMetas } from './bootmetas';
 import type { CollectContext, Collector, CollectResult } from './index';
+
+// 注入包由页面持有。仅复用上轮同位置且内容全等的字符串，解析失败时下轮重试。
+// 缓存独立的元数据副本，避免界面或采集结果的修改影响后续身份判断。
+let lastInjected: Array<{ raw: string; meta: BootMeta } | undefined> = [];
 
 function bytesOf(value: ModValue): number {
   return typeof value === 'string' ? base64ByteLength(value) : value.byteLength;
@@ -111,9 +115,13 @@ export const modsCollector: Collector = {
     // 与存储层同名的跳过，避免同一个 id 出现两次
     const taken = new Set(names);
     const injected = injectedValues();
+    const nextInjected: typeof lastInjected = [];
     for (let index = 0; index < injected.length; index++) {
       const raw = injected[index];
-      const meta = await readBootMeta(raw);
+      const cached = lastInjected[index];
+      const original = cached?.raw === raw ? cached.meta : await readBootMeta(raw);
+      if (original) nextInjected[index] = { raw, meta: original };
+      const meta = bootMetaOf(original);
       const stored = injectedModName(meta?.name, index);
       if (taken.has(stored)) continue;
       taken.add(stored);
@@ -135,6 +143,7 @@ export const modsCollector: Collector = {
       });
     }
 
+    lastInjected = nextInjected;
     publishBootMetas(metas);
 
     // localStorage 层的副本与列表键已经被模组条目代表，不再单独成条；
