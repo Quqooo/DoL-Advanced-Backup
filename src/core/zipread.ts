@@ -341,12 +341,18 @@ export async function openZip(source: ZipSource, limits?: ZipDirectoryLimits): P
       if (limits && entry.size > limits.output) throw new ZipBudgetExceeded(name, 'declared', limits.output);
       if (limits && entry.comp > limits.input) throw new ZipBudgetExceeded(name, 'compressed', limits.input);
       if (entry.localOffset + LOCAL_SIZE > centralStart) return null;
-      const head = await source.read(entry.localOffset, entry.localOffset + LOCAL_SIZE);
+      // Blob 的尾部已经读入，命中时直接解析。交给解码器的字节仍须独立。
+      const offset = entry.localOffset - tailStart;
+      const head = source.owns && offset >= 0
+        ? tail.subarray(offset, offset + LOCAL_SIZE)
+        : await source.read(entry.localOffset, entry.localOffset + LOCAL_SIZE);
       const start = dataStartOf(viewOf(head));
       if (start < 0) return null;
       const from = entry.localOffset + start;
       if (from + entry.comp > centralStart) return null;
-      const raw = await source.read(from, from + entry.comp);
+      const raw = source.owns && from >= tailStart
+        ? tail.slice(from - tailStart, from - tailStart + entry.comp)
+        : await source.read(from, from + entry.comp);
       if (raw.byteLength !== entry.comp) return null;
       if (limits && entry.method === 0 && raw.byteLength > entry.size) {
         throw new ZipBudgetExceeded(name, 'actual', entry.size);

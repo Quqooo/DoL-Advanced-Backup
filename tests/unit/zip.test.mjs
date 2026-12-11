@@ -1,4 +1,5 @@
 // zip 容器：本地头、中央目录、EOCD 与单条目读取
+import { crc32 as nativeCrc32 } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import { load, check, eq } from '../support/unit.mjs';
@@ -27,6 +28,14 @@ const splitOdd = createCrc32();
 const odd = encoder.encode('中文内容 mixed ascii 12345');
 for (let at = 0; at < odd.length; at += 3) splitOdd.update(odd.subarray(at, Math.min(at + 3, odd.length)));
 eq('任意切分的增量 CRC 一致', splitOdd.digest(), crc32(odd));
+
+const pattern = Uint8Array.from({ length: 4099 }, (_, i) => (i * 73 + (i >>> 3)) & 255);
+for (let split = 0; split < 32; split++) {
+  const crc = createCrc32();
+  crc.update(pattern.subarray(0, split));
+  crc.update(pattern.subarray(split));
+  eq(`增量 CRC 与 zlib 一致，切点 ${split}`, crc.digest(), nativeCrc32(pattern));
+}
 
 const store = { name: 'manifest.json', data: encoder.encode('{"app":"AdvancedBackup"}'), method: 0 };
 const chinese = { name: '模组/高级备份.zip', data: encoder.encode('zip-in-zip'), method: 0 };
@@ -128,6 +137,12 @@ const joined = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 
 eq('ZipWriter 与 zipBytes 逐字节一致', [...joined], [...zipBytes(timed)]);
 eq('ZipWriter 记下写入字节数', writer.bytes, joined.length);
 
+const many = Array.from({ length: 1500 }, (_, i) => ({ name: String(i), time: fixed, data: new Uint8Array() }));
+const writes = [];
+await new ZipWriter({ write(chunk) { writes.push(chunk); } }, fixed).addAll(many);
+eq('大目录分批写入后仍与一次性打包一致', Buffer.concat(writes).equals(zipBytes(many)), true);
+eq('空载荷每项只写本地头，目录分两次写出', writes.length, many.length + 2);
+
 const compatibilityEntries = [
   { name: '目录/a.bin', data: new Uint8Array([1, 2, 3]) },
   { name: 'empty', data: new Uint8Array() },
@@ -217,6 +232,8 @@ eq('没有的条目返回 null', await fromBlob.read('nope'), null);
 // STORE 条目在字节来源下必须仍是独立副本（见上面那条 69 s 的用例）
 const blobStored = await fromBlob.read('raw.bin');
 check('Blob 来源的 STORE 条目是新缓冲', blobStored.buffer !== mixPkg.buffer);
+blobStored.fill(0);
+eq('修改返回内容不影响尾部缓存', [...await fromBlob.read('raw.bin')], [9, 8, 7]);
 const byteStored = await fromBytes.read('raw.bin');
 check('字节来源的 STORE 条目也复制', byteStored.buffer !== mixPkg.buffer);
 

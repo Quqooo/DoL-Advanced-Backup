@@ -1,7 +1,7 @@
 /** zip 容器写入：本地头 + 中央目录 + EOCD，无数据描述符（大小已知）；读端在 `core/zipread.ts` */
 
 import { messageError } from '../core/error';
-import type { ByteSink } from '../core/sink';
+import { concatChunks, type ByteSink } from '../core/sink';
 import type { ZipDirectoryLimits, ZipMethod } from '../core/zipread';
 import { dosTime, localHeader, centralHeader, eocdRecord, type ZipEntryHeader } from '../core/zipwrite';
 import { CENTRAL_SIZE, EOCD_SIZE, LOCAL_SIZE, MAX_ENTRIES, MAX_UINT32 } from '../core/zipstruct';
@@ -205,12 +205,22 @@ export class ZipWriter {
     assertCapacity('条目数', this.facts.length, MAX_ENTRIES);
     const centralStart = this.offset;
     let centralSize = 0;
+    // 文件句柄每次写入都需跨进程，按有限批次提交目录，避免整份合并。
+    const batch: Uint8Array[] = [];
+    let pending = 0;
     for (let index = 0; index < this.facts.length; index++) {
       const header = centralHeader(this.facts[index], this.offsets[index]);
-      await this.sink.write(header);
+      batch.push(header);
+      pending += header.length;
       centralSize += header.length;
+      if (pending >= 64 * 1024) {
+        await this.sink.write(concatChunks(batch, pending));
+        batch.length = 0;
+        pending = 0;
+      }
     }
-    await this.sink.write(eocdRecord(this.facts.length, centralSize, centralStart));
+    batch.push(eocdRecord(this.facts.length, centralSize, centralStart));
+    await this.sink.write(concatChunks(batch, pending + EOCD_SIZE));
     this.offset += centralSize + EOCD_SIZE;
     this.onProgress?.(this.offset);
   }
