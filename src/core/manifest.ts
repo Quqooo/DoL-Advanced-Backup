@@ -1,4 +1,4 @@
-import { isSaveSlot } from './address';
+import { isSaveSlot, lsAddr, parseAddr, schemeOf, ssAddr } from './address';
 import { isRecord } from './guards';
 import type { ModDependency } from './mod-dependencies';
 
@@ -190,14 +190,23 @@ function isCount(value: unknown): value is number {
   return isFiniteNumber(value) && value >= 0;
 }
 
-/** 索引只校验形状：字段语义（地址是否合法、槽号是否重复）留给建树那一层 */
+/** 恢复勾选与镜像差集使用同一个地址拼法，避免同一存储键同时进入写入与删除名单。 */
+function hasCanonicalStorageAddress(address: string): boolean {
+  const scheme = schemeOf(address);
+  if (scheme !== 'ls' && scheme !== 'ss') return true;
+  const target = parseAddr(address);
+  if (target?.scheme === 'ls') return lsAddr(target.name) === address;
+  if (target?.scheme === 'ss') return ssAddr(target.name) === address;
+  return false;
+}
+
 function parseIndex(raw: unknown): ManifestIndex | null {
   if (!isRecord(raw)) return null;
   const { keys, saves, dbs, legacy, legacyGame } = raw;
   if (!Array.isArray(keys) || !Array.isArray(saves) || !Array.isArray(dbs) || typeof legacy !== 'boolean') return null;
   if (legacyGame !== undefined && typeof legacyGame !== 'string') return null;
   for (const key of keys) {
-    if (!isRecord(key) || typeof key.a !== 'string' || !isCount(key.b)) return null;
+    if (!isRecord(key) || typeof key.a !== 'string' || !hasCanonicalStorageAddress(key.a) || !isCount(key.b)) return null;
   }
   for (const save of saves) {
     if (!isRecord(save) || !isSaveSlot(save.slot) || !isCount(save.b)) return null;
@@ -239,7 +248,8 @@ export function parseManifest(raw: unknown): ParseResult {
     return { ok: false, error: 'shape' };
   }
   if (raw.options.skipped !== undefined
-    && (!Array.isArray(raw.options.skipped) || raw.options.skipped.some(addr => typeof addr !== 'string'))) {
+    && (!Array.isArray(raw.options.skipped)
+      || raw.options.skipped.some(addr => typeof addr !== 'string' || !hasCanonicalStorageAddress(addr)))) {
     return { ok: false, error: 'shape' };
   }
   if (!isRecord(raw.mods) || !Array.isArray(raw.mods.items)) return { ok: false, error: 'shape' };
