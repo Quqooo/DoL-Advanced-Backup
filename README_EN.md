@@ -34,7 +34,7 @@ the mod asks whether to skip the affected item and continue or cancel the export
 - Three compression levels: **Standard** (native browser deflate) / **None** / **ZSTD** (smallest)
 - Back up native saves: optionally includes `.save` copies of selected saves under `saves/`, which can be extracted and imported manually from the game's Saves menu
 - Self-restoring pack: the exported pack is itself a mod. Install it as a mod and reload to restore the data, which suits restoring on a device without this mod
-- ModPack wrap: avoids the integrity-check limit in ModLoader 2.60.0 and later, so large self-restoring backups (120 MiB and above) can load as mods
+- ModPack wrap: allows self-restoring backups larger than about 120 MiB to load on versions of ModLoader 2.60.0 and later affected by the large-archive integrity-check limit. The Thalia branch of ModLoader fixes this limit, so wrapping is unnecessary for that check. Thalia’s ModLoaderGui limits mod imports to 128 MiB, including ModPacks.
 - Split export: on Android, backups over 32 MiB can be exported in multiple parts; place all parts in the same folder and open the last part (`.zip`) in an archive utility to extract the original backup
 
 ### Restore
