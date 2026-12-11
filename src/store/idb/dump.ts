@@ -1,4 +1,4 @@
-import { abortQuietly, close, ensureDb, openDb, request, type DbKey, type IndexSpec, type StoreSpec } from './index';
+import { abortQuietly, close, openDb, openWithStores, request, type DbKey, type IndexSpec, type StoreSpec } from './index';
 import { messageError } from '../../core/error';
 
 const hasOwn = Object.prototype.hasOwnProperty;
@@ -188,6 +188,27 @@ function schemaMatches(target: IDBObjectStore, source: DbStoreDump, allowMissing
   });
 }
 
+function putStoreRecords(tx: IDBTransaction, store: DbStoreDump, fail: (error: unknown) => void): number {
+  const target = tx.objectStore(store.name);
+  for (const { key, value } of store.records) {
+    if (target.keyPath === null) {
+      target.put(value, key as IDBValidKey);
+      continue;
+    }
+    // 由浏览器按 keyPath 提取主键，兼容复合键与自增键。返回的键必须与备份记录一致。
+    const write = target.put(value);
+    write.onsuccess = () => {
+      try {
+        if (indexedDB.cmp(write.result, key as IDBValidKey) === 0) return;
+      } catch {
+        // 包内主键不符合 IndexedDB 的键类型。
+      }
+      fail(messageError('dbRecordKeyMismatch', tx.db.name, store.name));
+    };
+  }
+  return store.records.length;
+}
+
 /**
  * 覆盖式写入：一个事务里清空库里所有仓库再写。
  *
@@ -226,6 +247,10 @@ function rewriteStores(db: IDBDatabase, stores: readonly DbStoreDump[], clear: b
     });
     tx.onerror = () => reject(tx.error ?? new Error('write failed'));
     tx.onabort = () => reject(tx.error ?? new Error('write aborted'));
+    const fail = (error: unknown): void => {
+      abortQuietly(tx);
+      reject(error);
+    };
     try {
       const writable = present.filter(source => schemaMatches(tx.objectStore(source.name), source, existingOnly));
       if (!existingOnly && writable.length !== present.length) throw messageError('dbSchemaMismatch', db.name);
@@ -233,19 +258,10 @@ function rewriteStores(db: IDBDatabase, stores: readonly DbStoreDump[], clear: b
         const clearNames = existingOnly ? writable.map(store => store.name) : names;
         for (const name of clearNames) tx.objectStore(name).clear();
       }
-      for (const store of writable) {
-        const objectStore = tx.objectStore(store.name);
-        const inline = objectStore.keyPath !== null;
-        for (const record of store.records) {
-          if (inline) objectStore.put(record.value);
-          else objectStore.put(record.value, record.key as IDBValidKey);
-          records++;
-        }
-      }
+      for (const store of writable) records += putStoreRecords(tx, store, fail);
       writtenStores = writable.length;
     } catch (error) {
-      abortQuietly(tx);
-      reject(error);
+      fail(error);
     }
   });
 }
@@ -262,16 +278,18 @@ function rewriteStores(db: IDBDatabase, stores: readonly DbStoreDump[], clear: b
 export async function writeDatabase(dump: DbDump, options: { recreate?: boolean } = {}): Promise<DbWriteOutcome> {
   const clear = options.recreate === true;
   const existingOnly = EXISTING_STORES_ONLY.has(dump.name);
-  if (existingOnly || clear) {
-    const existing = await openDb(dump.name);
-    if (existing) {
-      try {
-        return await rewriteStores(existing, dump.stores, clear, existingOnly);
-      } finally {
-        close(existing);
-      }
+  const existing = await openDb(dump.name);
+  if (existing) {
+    try {
+      return await rewriteStores(existing, dump.stores, clear, existingOnly);
+    } finally {
+      close(existing);
     }
-    if (existingOnly) return { records: 0, cleared: false, skipped: true };
+  }
+  if (existingOnly) return { records: 0, cleared: false, skipped: true };
+  if (new Set(dump.stores.map(store => store.name)).size !== dump.stores.length
+    || dump.stores.some(store => new Set(store.indexes.map(index => index.name)).size !== store.indexes.length)) {
+    throw messageError('dbSchemaMismatch', dump.name);
   }
 
   const specs: StoreSpec[] = dump.stores.map(store => ({
@@ -281,11 +299,17 @@ export async function writeDatabase(dump: DbDump, options: { recreate?: boolean 
     indexes: store.indexes,
   }));
 
-  const db = await ensureDb(dump.name, dump.version, specs);
-  if (!db) throw messageError('openDbFailed', dump.name);
+  let created: DbWriteOutcome | undefined;
+  const db = await openWithStores(dump.name, dump.version, specs, (tx, fail) => {
+    // 首批记录与库结构同一次提交，写入失败时一并回滚。
+    let records = 0;
+    for (const store of dump.stores) records += putStoreRecords(tx, store, fail);
+    created = { records, cleared: clear };
+  });
 
   try {
-    return await rewriteStores(db, dump.stores, clear);
+    // 枚举后若已有同版本的库，用已有库的结构检查与写入路径。
+    return created ?? await rewriteStores(db, dump.stores, clear);
   } finally {
     close(db);
   }

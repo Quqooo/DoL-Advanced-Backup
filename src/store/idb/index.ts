@@ -90,28 +90,49 @@ function createIndexes(store: IDBObjectStore, indexes: readonly IndexSpec[] | un
 }
 
 /** 自己建的库才允许带版本；缺仓库时补齐并建索引，已存在的不动 */
-export function openWithStores(name: string, version: number, specs: readonly StoreSpec[]): Promise<IDBDatabase> {
+export function openWithStores(
+  name: string, version: number, specs: readonly StoreSpec[],
+  initialize?: (tx: IDBTransaction, fail: (error: unknown) => void) => void,
+): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open(name, version);
+    let blocked = false;
+    let upgradeError: unknown;
     open.onupgradeneeded = event => {
+      const tx = open.transaction!;
       // 枚举与建库之间可能有其他页面建库，不能升级它。
-      if (event.oldVersion !== 0) {
-        open.transaction?.abort();
+      if (blocked || event.oldVersion !== 0) {
+        abortQuietly(tx);
         return;
       }
-      const db = open.result;
-      for (const spec of specs) {
-        if (db.objectStoreNames.contains(spec.name)) continue;
-        const store = db.createObjectStore(spec.name, {
-          keyPath: spec.keyPath === undefined ? 'id' : spec.keyPath,
-          autoIncrement: spec.autoIncrement === true,
-        });
-        createIndexes(store, spec.indexes);
+      const fail = (error: unknown): void => {
+        upgradeError = error;
+        abortQuietly(tx);
+      };
+      try {
+        const db = open.result;
+        for (const spec of specs) {
+          if (db.objectStoreNames.contains(spec.name)) continue;
+          const store = db.createObjectStore(spec.name, {
+            keyPath: spec.keyPath === undefined ? 'id' : spec.keyPath,
+            autoIncrement: spec.autoIncrement === true,
+          });
+          createIndexes(store, spec.indexes);
+        }
+        initialize?.(tx, fail);
+      } catch (error) {
+        fail(error);
       }
     };
-    open.onsuccess = () => resolve(open.result);
-    open.onerror = () => reject(open.error ?? new Error(`open ${name} failed`));
-    open.onblocked = () => reject(new Error(`open ${name} blocked`));
+    open.onsuccess = () => {
+      if (blocked) close(open.result);
+      else resolve(open.result);
+    };
+    open.onerror = () => reject(upgradeError ?? open.error ?? new Error(`open ${name} failed`));
+    open.onblocked = () => {
+      blocked = true;
+      reject(new Error(`open ${name} blocked`));
+    };
   });
 }
 

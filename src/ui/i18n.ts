@@ -719,6 +719,7 @@ const ZH: Strings = {
     dbEnumerationFailed: () => '无法读取浏览器的数据库列表，操作已停止',
     dbReadFailed: name => `读取数据库 ${name} 时数据发生变化，请重试`,
     dbSchemaMismatch: name => `数据库 ${name} 的结构与备份不兼容，已跳过，原有数据未改动`,
+    dbRecordKeyMismatch: (name, store) => `数据库 ${name} 的数据仓 ${store} 中，记录的主键与备份不一致，已撤销该库的写入`,
     blobInvalid: () => '备份内的二进制数据索引无效，文件可能已损坏',
     // 分卷导出：外层多卷 zip 的边界
     splitPartSize: () => '分卷大小无效',
@@ -1171,6 +1172,7 @@ const EN: Strings = {
     dbEnumerationFailed: () => 'Could not read the browser database list; operation stopped',
     dbReadFailed: name => `Data in database ${name} changed while reading; please retry`,
     dbSchemaMismatch: name => `Database ${name} has an incompatible structure; skipped with existing data kept`,
+    dbRecordKeyMismatch: (name, store) => `A record in ${name} / ${store} has a primary key that differs from the backup. Changes to this database were rolled back.`,
     blobInvalid: () => 'Invalid binary data index in the backup; the file may be damaged',
     // 分卷导出：外层多卷 zip 的边界
     splitPartSize: () => 'Invalid split size',
