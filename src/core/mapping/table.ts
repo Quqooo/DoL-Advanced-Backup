@@ -56,10 +56,13 @@ export const MAPPING: readonly MappingEntry[] = [
     dbs: [{ match: 'modhub_game_command_backups', badge: 'badgeCmdBackups' }],
   },
   {
-    // 只落一个翻译缓存库，键都不进 localStorage
+    // Thalia 构建的 localize.js 使用独立库名，boot.json 的模组名仍为 ModI18N。
     mod: 'ModI18N',
     label: 'ModI18N',
-    dbs: [{ match: 'i18n-cache', badge: 'badgeTranslations' }],
+    dbs: [
+      { match: 'i18n-cache', badge: 'badgeTranslations' },
+      { match: 'DoL-Thalia-ModI18N', badge: 'badgeTranslations' },
+    ],
   },
   {
     // 枫桦框架的作弊扩展：键统一 mbCE_ 前缀，值都在 localStorage

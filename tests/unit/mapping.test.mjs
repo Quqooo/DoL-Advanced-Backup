@@ -20,6 +20,8 @@ eq('内置：枫桦通用角标回退', badgeFor('key', 'maplebirch.npc.fluids.d
 
 // 2026-10-29 按一个真实备份包补的八条
 eq('内置：ModI18N 缓存库', ownerOf('db', 'i18n-cache')?.label, 'ModI18N');
+eq('内置：Thalia 汉化缓存库仍归 ModI18N', ownerOf('db', 'DoL-Thalia-ModI18N')?.mod, 'ModI18N');
+eq('内置：Thalia 汉化缓存角标', badgeFor('db', 'DoL-Thalia-ModI18N'), 'badgeTranslations');
 eq('内置：枫桦CE 界面状态', badgeFor('key', 'mbCE_ui_state_v1'), 'badgeUiState');
 eq('内置：枫桦CE 显示开关', badgeFor('key', 'mbCE_toggle_lock_v1'), 'badgeDisplay');
 eq('内置：SmartPhone', ownerOf('key', 'phoneext')?.label, 'SmartPhone');
