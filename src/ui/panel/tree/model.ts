@@ -207,11 +207,16 @@ function rankOf(node: Node): number {
 /** 条目和子分组一起排；只在排序键相同时算一次条目名称 */
 function sortEntries(entries: Node[]): void {
   if (entries.length < 2) return;
+  // 只有现成标签且没有排序键的纯叶分组，可直接按显示文本排序。
+  if (entries.every((node): node is LeafNode => node.kind === 'leaf' && node.item.order == null
+    && node.item.label != null && node.item.kind !== 'save' && node.item.kind !== 'save-legacy'
+    && node.item.kind !== 'mod-list')) {
+    entries.sort((left, right) => left.item.label!.localeCompare(right.item.label!));
+    return;
+  }
   const labels = new Map<LeafNode, string>();
   const title = (node: Node): string => {
     if (node.kind === 'group') return node.title;
-    if (node.item.label != null && node.item.kind !== 'save' && node.item.kind !== 'save-legacy'
-      && node.item.kind !== 'mod-list') return node.item.label;
     let label = labels.get(node);
     if (label === undefined) {
       label = itemLabel(node.item);
