@@ -278,13 +278,18 @@ export function createSnapshotsScenarios({ check, UPLOAD_DIR, SHOT }) {
 
     // ---- 快照库：能手动勾进包，但恢复时一律跳过，界面上也不许勾 ----
     const dbAddr = 'idb:AdvancedBackup';
+    // 前面已验证多快照的滚动和恢复。此处保留最小的一份，避免外置宿主的缓存被重复归档。
+    await cdp.evaluate(`(async () => {
+    const api = window.AdvancedBackup.snapshots;
+    const rows = (await api.list()).sort((a, b) => a.bytes - b.bytes);
+    for (const row of rows.slice(1)) await api.remove(row.id);
+    return true;
+  })()`);
     const snapBefore = await cdp.evaluate('window.AdvancedBackup.snapshots.list()');
     await cdp.evaluate(`window.__ab.packTo('snapdb.b64', ['save:idb/0', '${dbAddr}'])`);
     const snapBytes = Buffer.from(await readFile(path.join(UPLOAD_DIR, 'snapdb.b64'), 'utf8'), 'base64');
-    const snapEntries = unzipSync(new Uint8Array(snapBytes));
-    const snapDbs = Object.keys(snapEntries)
-      .filter(name => /^idb\/.+\.json$/.test(name))
-      .map(name => JSON.parse(new TextDecoder().decode(snapEntries[name])));
+    const snapEntries = unzipSync(new Uint8Array(snapBytes), { filter: entry => entry.name === 'manifest.json' });
+    const snapDbs = JSON.parse(new TextDecoder().decode(snapEntries['manifest.json'])).index.dbs;
     check(
       '包内可以带上快照库',
       snapDbs.some(db => db.name === 'AdvancedBackup'),

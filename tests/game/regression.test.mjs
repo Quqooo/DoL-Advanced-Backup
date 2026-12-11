@@ -14,7 +14,8 @@ import { createSnapshotsScenarios } from './scenarios/snapshots.mjs';
 
 const cache = path.resolve(import.meta.dirname, '../../test-output/Cache');
 
-test('真游戏兼容性回归', { timeout: 600_000 }, async t => {
+const timeout = process.env.AB_GAME_THALIA === '1' ? 1_500_000 : 600_000;
+test('真游戏兼容性回归', { timeout }, async t => {
   await mkdir(cache, { recursive: true });
   const work = await mkdtemp(path.join(cache, 'advbk-regression-'));
   const results = [];

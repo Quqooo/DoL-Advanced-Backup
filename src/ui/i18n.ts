@@ -418,7 +418,9 @@ const ZH: Strings = {
   selfRestoreBlocked: 'ZSTD 压缩无法生成可自恢复包。请改用标准压缩或无压缩。',
   modpackWrapLabel: 'ModPack 包装',
   modpackWrapTip:
-    '用于加载约 120 MiB 以上的自恢复包。请在恢复时使用 ModLoader 2.60.0 或更新版本。',
+    '用于加载约 120 MiB 以上的自恢复包。请在恢复时使用 ModLoader 2.60.0 或更新版本。\n' +
+    'Thalia 分支的 ModLoader 已修复大包校验限制，无需为此启用包装。\n' +
+    'Thalia 的 ModLoaderGui 仅允许导入不超过 128 MiB 的模组，此限制也适用于 ModPack。',
   nativeSavesLabel: '备份原生存档',
   nativeSavesTip: '将勾选的存档另存为 .save 文件。解压后可在游戏的存档界面手动导入。高级备份会忽略这些文件。',
   nativeSavesSkipped: count => `有 ${count} 份原生存档副本未加入备份包。`,
@@ -702,6 +704,7 @@ const ZH: Strings = {
     restoreEmpty: '备份包内没有可恢复的条目',
     // 写入
     modVerifyFailed: '校验失败：长度或哈希不符',
+    modArchiveUnreadable: name => `无法读取完整的模组包：${name}`,
     'modDependency.missing': (mod, name, range) => `${mod} 需要 ${name}（${range}）。按当前选择，恢复后预计缺少此依赖。`,
     'modDependency.disabled': (mod, name, range) => `${mod} 需要 ${name}（${range}）。按当前选择，恢复后此依赖预计处于禁用状态。`,
     'modDependency.version': (mod, name, range, versions) => `${mod} 需要 ${name}（${range}），预计版本 ${versions} 不符合要求。`,
@@ -871,7 +874,9 @@ const EN: Strings = {
   selfRestoreBlocked: 'ZSTD compression cannot create a self-restoring pack. Select standard compression or no compression.',
   modpackWrapLabel: 'ModPack Wrap',
   modpackWrapTip:
-    'Allows self-restoring packs larger than about 120 MiB to load. Use ModLoader 2.60.0 or later when restoring.',
+    'Allows self-restoring packs larger than about 120 MiB to load. Use ModLoader 2.60.0 or later when restoring.\n' +
+    'The Thalia branch of ModLoader fixes the large archive integrity check, so wrapping is unnecessary for that check.\n' +
+    'Thalia’s ModLoaderGui limits mod imports to 128 MiB, including ModPacks.',
   nativeSavesLabel: 'Back up native saves',
   nativeSavesTip: 'Adds .save files for the selected saves. Extract the files and import them from the game’s Saves menu. Advanced Backup ignores these files.',
   nativeSavesSkipped: count => `Could not add ${count} native save ${count === 1 ? 'copy' : 'copies'} to the backup.`,
@@ -1155,6 +1160,7 @@ const EN: Strings = {
     restoreEmpty: 'The pack has nothing to restore',
     // 写入
     modVerifyFailed: 'Check failed: size or hash does not match',
+    modArchiveUnreadable: name => `Could not read the complete mod package: ${name}`,
     'modDependency.missing': (mod, name, range) => `${mod} requires ${name} (${range}). Based on your selection, this dependency is expected to be missing after restore.`,
     'modDependency.disabled': (mod, name, range) => `${mod} requires ${name} (${range}). Based on your selection, this dependency is expected to be disabled after restore.`,
     'modDependency.version': (mod, name, range, versions) => `${mod} requires ${name} (${range}). The projected version (${versions}) does not meet the requirement.`,

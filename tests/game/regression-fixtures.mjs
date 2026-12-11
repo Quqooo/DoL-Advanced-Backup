@@ -81,14 +81,16 @@ const MOD_LAYOUT = `const loaderCtor = getter => {
 };
 const layout = (() => {
   const ctor = loaderCtor('getIndexDBLoader') ?? {};
+  const thalia = typeof ctor.getModData === 'function' ? ctor.K : undefined;
   return {
-    db: ctor.dbName || 'ModLoader_IndexDBLoader',
-    store: ctor.storeName || 'ModLoader_IndexDBLoader',
-    list: ctor.modDataIndexDBZipList || 'modDataIndexDBZipList',
-    hidden: ctor.modDataIndexDBZipListHidden || 'modDataIndexDBZipListHidden',
-    prefix: (ctor.modDataIndexDBZipPrefix || 'modDataIndexDBZip') + ':',
+    db: thalia?.dbName || ctor.dbName || 'ModLoader_IndexDBLoader',
+    store: thalia?.storeName || ctor.storeName || 'ModLoader_IndexDBLoader',
+    list: thalia?.list || ctor.modDataIndexDBZipList || 'modDataIndexDBZipList',
+    hidden: thalia?.hidden || ctor.modDataIndexDBZipListHidden || 'modDataIndexDBZipListHidden',
+    prefix: (thalia?.prefix || ctor.modDataIndexDBZipPrefix || 'modDataIndexDBZip') + ':',
   };
-})();`;
+})();
+const idbLoader = loaderCtor('getIndexDBLoader');`;
 
 /**
  * 页面侧的读 / 清 / 写工具：恢复要看的是存储里的真实结果，
@@ -99,7 +101,7 @@ const RESTORE_HELPERS = `(() => {
   // 加载器的库名与键前缀可能被改名（AB_RENAME_KEYS），问它自己，别写死
   const modLayout = () => {
     ${MOD_LAYOUT.replace(/`/g, '\\`')}
-    return { db: layout.db, store: layout.store, prefix: layout.prefix, list: layout.list, hidden: layout.hidden };
+    return { ...layout, idbLoader };
   };
   const open = (name, version) => new Promise((resolve, reject) => {
     const request = indexedDB.open(name, version);
@@ -162,12 +164,16 @@ const RESTORE_HELPERS = `(() => {
     async mods() {
       const layout = modLayout();
       const controller = window.modModLoadController;
-      const idb = await controller.listModIndexDB();
+      // 常规恢复断言对照用户安装层，内置模组的保留与分块另有 Thalia 专项验证。
+      const builtin = new Set(await controller.loadReadonlyModList?.());
+      const idb = (await controller.listModIndexDB()).filter(name => !builtin.has(name));
       const local = await controller.listModLocalStorage();
       const hashes = {};
       const db = await open(layout.db, 1);
       for (const name of idb) {
-        const value = await tx(db, layout.store, 'readonly', store => store.get(layout.prefix + name));
+        const value = typeof layout.idbLoader?.getModData === 'function'
+          ? await layout.idbLoader.getModData(name)
+          : await tx(db, layout.store, 'readonly', store => store.get(layout.prefix + name));
         const kind = value instanceof Uint8Array ? 'bytes' : typeof value;
         hashes[name] = { type: kind, sha: kind === 'bytes' || kind === 'string' ? await sha256(value) : '' };
       }
@@ -240,7 +246,8 @@ const RESTORE_HELPERS = `(() => {
           return [];
         }
       };
-      return { order: parse(order), hidden: parse(hidden) };
+      const builtin = new Set(await window.modModLoadController.loadReadonlyModList?.());
+      return { order: parse(order).filter(name => !builtin.has(name)), hidden: parse(hidden).filter(name => !builtin.has(name)) };
     },
     /** 构造一个无效禁用项：名字在列表中，库中没有对应包 */
     async setHidden(list) {

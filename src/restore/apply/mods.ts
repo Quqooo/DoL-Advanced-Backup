@@ -63,6 +63,7 @@ async function installPicked(state: ApplyState): Promise<ModEnv> {
   const localNames = await readModNames();
   throwIfAborted(state.signal);
   const existing = new Set([...localNames.idb, ...localNames.local]);
+  const bundled = new Set(localNames.readonly);
   const installed: string[] = [];
 
   let seen = 0;
@@ -81,7 +82,7 @@ async function installPicked(state: ApplyState): Promise<ModEnv> {
       bump(state.report, item, 'skipped');
       continue;
     }
-    if (skipsSelf(entry, state.selfPack, VERSION)) {
+    if (bundled.has(stored) || skipsSelf(entry, state.selfPack, VERSION)) {
       warn(state.report, { code: 'skipped-mod', detail: stored });
       bump(state.report, item, 'skipped');
       continue;
@@ -120,6 +121,15 @@ function retainPending(target: readonly string[], original: readonly string[], d
   return union(target.filter(name => !dropped.has(name)), original.filter(name => dropped.has(name)));
 }
 
+/** 内置模组保持本机成员身份及尽可能接近原来的顺序位置。 */
+function retainBundled(target: readonly string[], original: readonly string[], bundled: ReadonlySet<string>): string[] {
+  const list = target.filter(name => !bundled.has(name));
+  for (const [index, name] of original.entries()) {
+    if (bundled.has(name)) list.splice(index, 0, name);
+  }
+  return list;
+}
+
 async function applyLists(state: ApplyState, env: ModEnv): Promise<void> {
   throwIfAborted(state.signal);
   const { installed, existing, localLists } = env;
@@ -143,8 +153,11 @@ async function applyLists(state: ApplyState, env: ModEnv): Promise<void> {
     return;
   }
   const present = new Set(names.idb);
+  const bundled = new Set(names.readonly);
   const retain = (base: readonly string[], packed: readonly string[]): string[] =>
-    keepInstalled(retainPending(listTarget(state.plan.mode, base, packed), base, state.droppedMods), present);
+    keepInstalled(retainBundled(
+      retainPending(listTarget(state.plan.mode, base, packed), base, state.droppedMods), base, bundled,
+    ), present);
 
   let hidden = localLists.hidden;
   let hiddenWritten = false;
@@ -165,7 +178,7 @@ async function applyLists(state: ApplyState, env: ModEnv): Promise<void> {
   const explicitOrder = orderItem && packedOrder != null;
   const base = explicitOrder ? retain(localLists.enabled, packedOrder) : localLists.enabled;
   const fresh = installed.filter(name => present.has(name) && !existing.has(name) && !state.droppedMods.has(name));
-  const enabled = withoutDisabled(union(base, fresh), hidden);
+  const enabled = withoutDisabled(union(base, fresh), hidden.filter(name => !bundled.has(name)));
   if (!explicitOrder && (!(hiddenWritten || fresh.length > 0) || sameList(enabled, localLists.enabled))) return;
   throwIfAborted(state.signal);
   try {
@@ -232,11 +245,15 @@ export async function reconcileModOrder(state: ApplyState, preserveMissingOrder 
   throwIfAborted(state.signal);
   if (!names.opened) return;
   const installed = names.idb;
+  const bundled = new Set(names.readonly);
   // 交集仍以宿主实际加载状态为准；未列出的镜像候选既不自启，也不补造禁用意图。
   const hiddenTarget = reconciledHidden(lists.hidden, installed, lists.enabled);
-  const orderTarget = reconciledOrder(lists.enabled, installed, hiddenTarget, state.droppedMods);
-  // 若镜像删除了顺序键，不应因仍有受保护模组就把这个键重新建回来。
-  if ((!preserveMissingOrder || lists.orderPresent) && !sameList(orderTarget, lists.enabled)) {
+  const orderTarget = reconciledOrder(lists.enabled, installed, hiddenTarget,
+    new Set([...state.droppedMods, ...bundled]));
+  // 镜像可以删除顺序键，或只留下 Thalia 的内置成员。对账不得补回已清除的普通成员。
+  const orderCleared = preserveMissingOrder && (!lists.orderPresent
+    || (bundled.size > 0 && lists.enabled.every(name => bundled.has(name))));
+  if (!orderCleared && !sameList(orderTarget, lists.enabled)) {
     try {
       await writeModList(MOD_ORDER_ADDR, orderTarget);
       state.report.needsReload = true;

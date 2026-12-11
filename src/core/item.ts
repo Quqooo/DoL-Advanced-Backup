@@ -36,7 +36,7 @@ export interface ItemFlags {
   self?: boolean;
   /** 未能确认所有同名存储副本的模组身份。 */
   modIdentityUnknown?: boolean;
-  /** 由当前构建注入，不在存储里 */
+  /** 当前宿主提供的内置模组，包括由加载器管理的只读包。 */
   injected?: boolean;
   /** 来自 modList.json 的远程模组 */
   remote?: boolean;

@@ -11,8 +11,8 @@ import { addMod, hasApi, overwriteHidden, overwriteOrder, removeMod, removeModLo
 import { sha256Hex } from '../pack/blob';
 import { writeAddr } from '../store/address';
 import { close, deleteByKeys, openDb, request } from '../store/idb';
-import { confirmedModDb } from '../store/modkeys';
-import { modKeys, modValueFor, type ModValue } from '../store/mods';
+import { chunkedModLoader, confirmedModDb } from '../store/modkeys';
+import { assertModInstallName, modKeys, modValueFor, readChunkedMod, readReadonlyMods, type ModValue } from '../store/mods';
 
 /**
  * 模组不是「写一个键」，是安装：值类型要按目标库现有条目判，写错会导致 ModLoader 读不出包。
@@ -23,6 +23,8 @@ import { modKeys, modValueFor, type ModValue } from '../store/mods';
 export async function installMod(addr: string, bytes: Uint8Array): Promise<void> {
   const stored = nameOfAddr(addr);
   if (stored === null) throw messageError('addrInvalid', addr);
+  assertModInstallName(stored);
+  if ((await readReadonlyMods()).includes(stored)) throw messageError('modLoaderRejected');
   if (hasApi('addModIndexDB')) {
     const value = await modValueFor(bytes, loaderVersion());
     if (await addMod(stored, value)) return;
@@ -74,6 +76,7 @@ export function isLocalModPackageKey(key: string): boolean {
 
 async function removalReader() {
   const keys = modKeys();
+  const loader = chunkedModLoader();
   if (confirmedModDb() !== keys.db) throw messageError('hostDbUnknown', 'ModLoader');
   const target = JSON.stringify(keys);
   const db = await openDb(keys.db);
@@ -91,6 +94,7 @@ async function removalReader() {
       if (layer === 'local') return readLocal(name);
       const key = storageKeys(name).idb;
       if (!db) return null;
+      if (loader) return await readChunkedMod(loader, db, keys, name) ?? null;
       const store = db.transaction(keys.store, 'readonly').objectStore(keys.store);
       const value: unknown = await request(store.get(key));
       if (typeof value === 'string' || value instanceof Uint8Array) return value;
@@ -103,9 +107,13 @@ async function removalReader() {
       // 用于复核的存储布局也必须是控制器卸载时正在使用的布局。
       if (JSON.stringify(modKeys()) !== target) throw messageError('deleteFailed');
       if (layer === 'idb') {
-        if (hasApi('removeModIndexDB')) await removeMod(name);
+        if (hasApi('removeModIndexDB')) {
+          if (!await removeMod(name)) throw messageError('deleteFailed');
+        } else if (loader) throw messageError('deleteFailed');
         else if (db) await deleteByKeys(db, keys.store, [address.idb]);
-      } else if (hasApi('removeModLocalStorage')) await removeModLocal(name);
+      } else if (hasApi('removeModLocalStorage')) {
+        if (!await removeModLocal(name)) throw messageError('deleteFailed');
+      }
       else window.localStorage.removeItem(address.local);
     },
     close: () => close(db),
@@ -140,7 +148,9 @@ export async function freezeModRemovals(
   throwIfAborted(signal);
   if (addrs.length === 0) return { removals, failures };
   let reader: RemovalReader;
+  let readonly: Set<string>;
   try {
+    readonly = new Set(await readReadonlyMods());
     reader = await removalReader();
   } catch (error) {
     throwIfAborted(signal);
@@ -151,7 +161,7 @@ export async function freezeModRemovals(
     for (const addr of addrs) {
       throwIfAborted(signal);
       const parsed = parseAddr(addr);
-      if (parsed?.scheme !== 'mod') continue;
+      if (parsed?.scheme !== 'mod' || readonly.has(parsed.name)) continue;
       try {
         const hashes: Record<ModLayer, string | null> = { idb: null, local: null };
         let protectedMod = false;
@@ -190,6 +200,7 @@ export async function uninstallMod(removal: FrozenModRemoval, signal?: AbortSign
   const { name } = parsed;
   try {
     throwIfAborted(signal);
+    if ((await readReadonlyMods()).includes(name)) throw messageError('deleteFailed');
     const reader = await removalReader();
     try {
       if (reader.target !== removal.target) throw messageError('deleteFailed');

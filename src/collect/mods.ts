@@ -40,12 +40,13 @@ export async function inspectModLayers(
   for (const layer of ['idb', 'local'] as const) {
     if (!present[layer]) continue;
     try {
-      const value = await reader?.readLayer(layer, name);
-      const layerMeta = value === undefined ? null : await readBootMeta(value);
+      const cached = layer === 'idb' ? await reader?.describeIdb?.(name) : undefined;
+      const value = cached ? undefined : await reader?.readLayer(layer, name);
+      const layerMeta = cached?.meta ?? (value === undefined ? null : await readBootMeta(value));
       self ||= modMatches(SELF_NAME, layerMeta);
       unknown ||= !layerMeta?.name;
-      if (bytes === undefined && value !== undefined) {
-        bytes = bytesOf(value);
+      if (bytes === undefined && (cached || value !== undefined)) {
+        bytes = cached?.bytes ?? (value === undefined ? undefined : bytesOf(value));
         meta = layerMeta;
       }
     } catch {
@@ -59,9 +60,10 @@ export const modsCollector: Collector = {
   name: 'mods',
   async collect(ctx: CollectContext): Promise<CollectResult> {
     // 名字与两份列表都可在本轮内复用。
-    const { local, idb } = await ctx.modNames();
+    const { local, idb, readonly } = await ctx.modNames();
     const idbNames = new Set(idb);
     const localNames = new Set(local);
+    const bundled = new Set(readonly);
     const lists = await ctx.modLists();
 
     // 同名时 IndexedDB 后加载，展示信息与导出仍以它为准
@@ -84,7 +86,8 @@ export const modsCollector: Collector = {
           idb: idbNames.has(name), local: localNames.has(name),
         });
         if (meta) metas.set(name, meta);
-        const flags = flagsOf(self, false, hidden.has(name), unknown);
+        const builtin = bundled.has(name) && idbNames.has(name);
+        const flags = flagsOf(self, builtin, builtin ? !loadOrder.has(name) : hidden.has(name), unknown);
         const addr = modAddr(name);
         items.push({
           addr,

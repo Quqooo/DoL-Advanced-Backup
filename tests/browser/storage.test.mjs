@@ -192,3 +192,29 @@ storageTest('由模组管理的数据库仅覆盖兼容的现有仓', async page
     ],
   });
 });
+
+storageTest('清除 Thalia 模组列表时保留内置成员', async page => {
+  const layout = {
+    dbName: 'renamed-thalia', storeName: 'mods', prefix: 'package',
+    list: 'enabled', hidden: 'disabled', readonly: 'builtins',
+  };
+  const original = { name: layout.dbName, version: 1, stores: [store(layout.storeName, null, [
+    { key: layout.list, value: '["builtin-on","normal-on"]' },
+    { key: layout.hidden, value: '["normal-off","builtin-off"]' },
+    { key: layout.readonly, value: '["builtin-on","builtin-off"]' },
+  ])] };
+  const result = await page.evaluate(async ({ original, layout }) => {
+    const { seedDatabase, writeModList, databaseState } = await import('/storage.mjs');
+    await seedDatabase(original);
+    const host = { K: layout, getModData() {}, loadReadonlyModList() {} };
+    window.modUtils = { getModLoader: () => ({ getIndexDBLoader: () => ({ constructor: host }) }) };
+    const changes = [await writeModList('order', null), await writeModList('hidden', null)];
+    const { stores: [stored] } = await databaseState(layout.dbName);
+    const lists = Object.fromEntries(stored.keys.map((key, index) => [key, JSON.parse(stored.values[index])]));
+    return { changes, lists, unchanged: await writeModList('hidden', null) };
+  }, { original, layout });
+  assert.deepEqual(result, {
+    changes: [true, true], unchanged: false,
+    lists: { builtins: ['builtin-on', 'builtin-off'], disabled: ['builtin-off'], enabled: ['builtin-on'] },
+  });
+});

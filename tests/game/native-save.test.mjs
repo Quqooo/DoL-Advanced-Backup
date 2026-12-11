@@ -68,16 +68,31 @@ test('备份包内的原生存档与游戏导出一致，并可从文件导入',
   const exportedFile = path.join(work, 'backup-native.save');
   await writeFile(exportedFile, files[names[0]]);
 
-  await page.evaluate(async slot => {
-    window.closeOverlay();
-    delete window.SugarCube.State.variables.advbkNativeSave;
-    await window.idb.loadState(slot);
-  }, slot);
-  await page.waitForFunction(marker => window.SugarCube.State.variables.advbkNativeSave?.name === marker.name, savedMarker);
-  // 旧版菜单按钮在调用导出接口前另行累加导出计数。
   const [native] = await Promise.all([
     page.waitForEvent('download', { timeout: 120_000 }),
-    page.evaluate(() => window.SugarCube.Save.export('advbk-native-reference')),
+    page.evaluate(async ({ slot, name }) => {
+      window.closeOverlay();
+      const { State, Save } = window.SugarCube;
+      delete State.variables.advbkNativeSave;
+      // 对照只运行游戏读槽钩子。附带模组的读档迁移由后面的实际文件导入验证。
+      const extra = [...Save.onLoad.handlers].filter(handler => handler !== window.onLoad);
+      for (const handler of extra) Save.onLoad.delete(handler);
+      const documentEvents = window.jQuery(document);
+      const event = ':historyupdate.advbkNativeReference';
+      let exported = false;
+      documentEvents.on(event, () => {
+        if (exported || State.variables.advbkNativeSave?.name !== name) return;
+        exported = true;
+        Save.export('advbk-native-reference');
+      });
+      try {
+        await window.idb.loadState(slot);
+        if (!exported) throw new Error('原生读槽未在激活存档状态时导出对照存档');
+      } finally {
+        documentEvents.off(event);
+        for (const handler of extra) Save.onLoad.add(handler);
+      }
+    }, { slot, name: savedMarker.name }),
   ]);
   assert.match(native.suggestedFilename(), /\.save$/);
   await native.saveAs(path.join(work, 'game-native.save'));
@@ -125,7 +140,7 @@ test('备份包内的原生存档与游戏导出一致，并可从文件导入',
 
   await page.evaluate(() => { delete window.SugarCube.State.variables.advbkNativeSave; });
   await page.evaluate(() => window.AdvancedBackup.open());
-  await page.locator('#overlayTabs').getByRole('button', { name: 'Export/Import', exact: true }).click();
+  await page.locator('#overlayTabs').getByRole('button', { name: /^(?:Export\/Import|导出\/载入|导出\/导入)$/ }).click();
   await page.locator('#saveImport').setInputFiles(exportedFile);
   await page.waitForFunction(marker => window.SugarCube.State.variables.advbkNativeSave?.name === marker.name, savedMarker);
   assert.deepEqual(await page.evaluate(() => {

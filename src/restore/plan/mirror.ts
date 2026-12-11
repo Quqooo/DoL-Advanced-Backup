@@ -10,7 +10,7 @@ import type { RestoreFailure, RestorePlan } from '../types';
 /**
  * 无论什么模式都不参与镜像的条目。
  *
- * 注入的模组只活在页面的 `modDataValueZipList` 里，存储层没有可删的东西。
+ * 内置模组由宿主注入或保存在加载器的只读清单中。
  * 快照库不在其中：它属于本模组的数据，只有关掉「保留本模组」才会随本模组一起删。
  */
 export function keepsAlways(item: Item): boolean {

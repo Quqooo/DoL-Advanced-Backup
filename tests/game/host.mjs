@@ -9,6 +9,7 @@ import { defaultHosts, defaultVersion, gameHosts, gamesRoot } from './hosts.mjs'
 
 const root = path.resolve(import.meta.dirname, '../..');
 const modMarker = 'window.modDataValueZipList = [';
+const thaliaLoader = /<script\b[^>]*\bsrc="\.\/thalia-before-sc2\.js"[^>]*>/;
 const imageTypes = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
 
@@ -37,18 +38,28 @@ async function gameInputs(head) {
       throw new Error(`无法读取宿主图片包 ${imageMod}`, { cause: error });
     }) : null,
   ]);
-  if (!html.includes(modMarker)) throw new Error(`找不到 ModLoader 注入位置 ${host}`);
+  const splitThalia = !html.includes(modMarker) && thaliaLoader.test(html);
+  if (!html.includes(modMarker) && !splitThalia) throw new Error(`找不到 ModLoader 注入位置 ${host}`);
+  const assets = new Map();
+  if (splitThalia) {
+    for (const [, file] of html.matchAll(/\b(?:src|href)="\.\/(thalia-[\w.-]+\.(?:js|css))"/g)) {
+      assets.set('/' + file, path.join(path.dirname(host), file));
+    }
+  }
   const boot = unzipSync(zip, { filter: file => file.name === 'boot.json' })['boot.json'];
   if (!boot) throw new Error(`模组包缺少 boot.json ${mod}`);
   const metadata = JSON.parse(strFromU8(boot));
   if (metadata.name !== 'AdvancedBackup' || typeof metadata.version !== 'string') {
     throw new Error(`请选择高级备份模组 ZIP ${mod}`);
   }
-  const configured = head ? html.replace('</head>', () => `${head}</head>`) : html;
+  // Thalia 的内置清单由外置片段解码。插在解码之后，才能保留原有模组。
+  const game = splitThalia ? html.replace(thaliaLoader,
+    loader => `<script>${modMarker}...window.modDataValueZipList];</script>${loader}`) : html;
+  const configured = head ? game.replace('</head>', () => `${head}</head>`) : game;
   const bare = imagePack
     ? configured.replace(modMarker, () => `${modMarker}"${imagePack.toString('base64')}",`) : configured;
   const injected = bare.replace(modMarker, () => `${modMarker}"${zip.toString('base64')}",`);
-  return { html: injected, bare, images, fixture, zip, version: metadata.version };
+  return { html: injected, bare, images, fixture, zip, assets, splitThalia, version: metadata.version };
 }
 
 function serve(inputs, transfers) {
@@ -66,6 +77,16 @@ function serve(inputs, transfers) {
       }
       if (url === '/fixture.mjs') {
         response.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' }).end(fixture);
+        return;
+      }
+      const asset = inputs.assets.get(url);
+      if (asset) {
+        await access(asset);
+        response.writeHead(200, {
+          'Content-Type': asset.endsWith('.js') ? 'text/javascript' : 'text/css',
+          'Cache-Control': 'public, max-age=3600',
+        });
+        await pipeline(createReadStream(asset), response);
         return;
       }
       const transfer = transfers && /^\/(upload|download)\/([\w.-]+)$/.exec(url);
@@ -119,8 +140,9 @@ export async function startGame(t, workDir, { head, transfers, regression = fals
   });
   t.after(() => browser.close());
   const context = await browser.newContext({ acceptDownloads: true });
-  await context.addInitScript(({ regression }) => {
+  await context.addInitScript(({ regression, splitThalia }) => {
     localStorage.setItem('verifiedAge', 'true');
+    if (splitThalia) localStorage.setItem('maplebirchFrameworkNotice', 'true');
     if (!sessionStorage.getItem('ab-test-lang')) {
       sessionStorage.setItem('ab-test-lang', '1');
       const key = 'AdvancedBackup:settings';
@@ -130,7 +152,7 @@ export async function startGame(t, workDir, { head, transfers, regression = fals
     }
     // 无头会话使用实际下载，避免系统文件选择器阻塞测试。
     if (!regression) Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true });
-  }, { regression });
+  }, { regression, splitThalia: inputs.splitThalia });
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);
   const errors = [];

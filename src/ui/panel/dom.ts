@@ -1,3 +1,5 @@
+import { escapeHtml } from '../../core/html';
+
 export { escapeHtml } from '../../core/html';
 
 export function dom<K extends keyof HTMLElementTagNameMap>(
@@ -21,12 +23,19 @@ export function optionWithTip(input: HTMLInputElement, text: string, description
   const tip = document.createElement(hasPlugin ? 'span' : 'mouse');
   tip.className = `advbk-option-help linkBlue ${hasPlugin ? 'tooltip-anchor' : 'tooltip'}`;
   tip.textContent = '(?)';
+  const lines = description.split('\n');
   if (hasPlugin) {
     // 旧版插件只为显式注册的元素绑定悬停事件。
-    tip.setAttribute('tooltip', description);
-    jquery(tip).tooltip({ message: description });
+    const message = lines.map(escapeHtml).join('<br>');
+    tip.setAttribute('tooltip', message);
+    jquery(tip).tooltip({ message });
   } else {
-    tip.appendChild(dom('span', '', description));
+    const content = dom('span');
+    for (const [index, line] of lines.entries()) {
+      if (index > 0) content.appendChild(dom('br'));
+      content.appendChild(document.createTextNode(line));
+    }
+    tip.appendChild(content);
   }
   row.append(label, document.createTextNode('\u00A0'), tip);
   return row;

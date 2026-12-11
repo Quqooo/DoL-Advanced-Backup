@@ -7,6 +7,7 @@ const { modsCollector } = await load('collect/mods.ts', 'mod-layer-collector');
 const { otherCollector } = await load('collect/other.ts', 'mod-layer-other');
 const { mirrorCandidates } = await load('restore/plan/mirror.ts', 'mod-layer-mirror');
 const { restorePackage } = await load('restore/index.ts', 'mod-layer-restore');
+const { readModNames, openModReader } = await load('store/mods.ts', 'chunked-mod-reader');
 
 const mod = (name, marker = 'old', alias) => zipSync({
   'boot.json': strToU8(JSON.stringify({ name, version: '1', alias })),
@@ -100,7 +101,7 @@ function fixture(t) {
   const ctx = {
     claimed: new Set(), completed: new Set(['saves']), group: { mapping: [] },
     storageKeys: kind => kind === 'local' ? names(local) : [],
-    modNames: async () => ({ idb: onlyNames(idb, IK), local: onlyNames(local, LK), opened: true }),
+    modNames: () => readModNames(),
     modLists: async () => ({ enabled: JSON.parse(idb.get(ORDER)), hidden: [], orderPresent: true, orderValid: true }),
   };
   return {
@@ -141,6 +142,48 @@ test('both collectors inspect the shadow layer and keep occupied, unknown, or al
     if (collect === otherCollector) assert.ok(items.some(item => item.addr.startsWith('ls:')), 'exercise fallback raw keys');
     if (collect === modsCollector) assert.equal(row('shadow').label, 'FixtureOnly', 'display still uses the IDB winner');
   }
+});
+
+test('Thalia 缓存用于扫描，分块缺失的主记录不能按空层卸载', async t => {
+  const f = fixture(t);
+  const name = 'chunked';
+  const missing = 'incomplete';
+  const boot = { name: 'ChunkedFixture', version: '1.0.0' };
+  f.putIdb(name, [100, 2, ordinary.length, 'abc-123']);
+  f.putIdb(missing, [100, 2, ordinary.length, 'abc-456']);
+  f.putLocal(missing);
+  f.idb.set(IK + name + ':metadata', { byteLength: ordinary.length });
+  f.idb.set(IK + name + ':part:abc-123:0', ordinary.subarray(0, 100));
+  f.idb.set(IK + missing + ':part:abc-456:0', ordinary.subarray(0, 100));
+  const reads = [];
+  const host = window.modUtils.getModLoader();
+  const ctor = {
+    K: { dbName: 'fixture-db', storeName: 'fixture-store', prefix: IK.slice(0, -1), list: ORDER, hidden: HIDDEN },
+    async loadReadonlyModList() { return []; },
+    async getModMetadata(name) { return name === 'chunked' ? boot : undefined; },
+    async getModData(name) {
+      reads.push(name);
+      if (name === 'chunked' && f.idb.has(IK + name)) return ordinary;
+    },
+  };
+  window.modUtils.getModLoader = () => ({ ...host, getIndexDBLoader: () => ({ constructor: ctor }) });
+  assert.deepEqual((await readModNames()).idb, [name, missing]);
+  const scan = await modsCollector.collect(f.ctx);
+  assert.equal(scan.items.find(item => item.addr === 'mod:chunked').label, boot.name);
+  assert.equal(scan.items.find(item => item.addr === 'mod:chunked').bytes, ordinary.length);
+  assert.deepEqual(reads, [missing]);
+
+  const reader = await openModReader();
+  try {
+    assert.deepEqual(await reader.readLayer('idb', name), ordinary);
+    await assert.rejects(reader.readLayer('idb', missing), { id: 'modArchiveUnreadable' });
+  } finally {
+    reader.close();
+  }
+  const report = await f.run(async () => {}, false);
+  assert.deepEqual(report.failures.map(item => item.item), ['mod:incomplete']);
+  assert.ok(f.idb.has(IK + missing) && f.local.has(LK + missing));
+  assert.ok(!f.calls.some(([, name]) => name === missing));
 });
 
 test('confirmation freezes the exact candidate set, both layer hashes, and absence', async t => {

@@ -25,6 +25,7 @@ export interface ModKeys {
   prefix: string;
   list: string;
   hidden: string;
+  readonlyList?: string;
   localList: string;
   localPrefix: string;
 }
@@ -72,6 +73,24 @@ function pick(source: Record<string, unknown> | null, key: string, fallback: str
   return typeof value === 'string' && value !== '' ? value : fallback;
 }
 
+interface ChunkedModLoader {
+  K: Record<string, unknown>;
+  getModData(name: string): Promise<unknown>;
+  getModMetadata?(name: string): Promise<unknown>;
+  loadReadonlyModList(): Promise<unknown>;
+}
+
+function chunked(idb: Record<string, unknown> | null): ChunkedModLoader | undefined {
+  if (idb?.K && typeof idb.K === 'object'
+    && typeof idb.getModData === 'function' && typeof idb.loadReadonlyModList === 'function') {
+    return idb as unknown as ChunkedModLoader;
+  }
+}
+
+export function chunkedModLoader(): ChunkedModLoader | undefined {
+  return chunked(loaderCtor(loaderCandidates(), 'getIndexDBLoader'));
+}
+
 /**
  * 生效中的键名。2.21 起 `loaderKeyConfig` 可在初始化时经页面钩子改名，
  * `IndexDBLoader.init()` / `LocalStorageLoader.init()` 会把解析结果写回类的静态字段，
@@ -84,12 +103,15 @@ export function modKeys(): ModKeys {
   const candidates = loaderCandidates();
   const idb = loaderCtor(candidates, 'getIndexDBLoader');
   const local = loaderCtor(candidates, 'getLocalStorageLoader');
+  const layout = chunked(idb)?.K;
+  const readonlyList = pick(layout ?? null, 'readonly', '');
   return {
-    db: pick(idb, 'dbName', MOD_DB),
-    store: pick(idb, 'storeName', MOD_DB),
-    prefix: `${pick(idb, 'modDataIndexDBZipPrefix', MOD_KEY_PREFIX_BASE)}:`,
-    list: pick(idb, 'modDataIndexDBZipList', MOD_LIST_KEY),
-    hidden: pick(idb, 'modDataIndexDBZipListHidden', MOD_HIDDEN_KEY),
+    db: pick(layout ?? idb, 'dbName', MOD_DB),
+    store: pick(layout ?? idb, 'storeName', MOD_DB),
+    prefix: `${pick(layout ?? idb, layout ? 'prefix' : 'modDataIndexDBZipPrefix', MOD_KEY_PREFIX_BASE)}:`,
+    list: pick(layout ?? idb, layout ? 'list' : 'modDataIndexDBZipList', MOD_LIST_KEY),
+    hidden: pick(layout ?? idb, layout ? 'hidden' : 'modDataIndexDBZipListHidden', MOD_HIDDEN_KEY),
+    ...(readonlyList ? { readonlyList } : {}),
     localList: pick(local, 'modDataLocalStorageZipList', MOD_LOCAL_LIST_KEY),
     localPrefix: `${pick(local, 'modDataLocalStorageZipPrefix', MOD_LOCAL_PREFIX_BASE)}:`,
   };
@@ -97,7 +119,8 @@ export function modKeys(): ModKeys {
 
 /** 整库操作不能把未识别的加载器库当作普通库。 */
 export function confirmedModDb(): string | null {
-  const name = loaderCtor(loaderCandidates(), 'getIndexDBLoader')?.dbName;
+  const idb = loaderCtor(loaderCandidates(), 'getIndexDBLoader');
+  const name = (chunked(idb)?.K ?? idb)?.dbName;
   if (typeof name === 'string' && name !== '') return name;
   // 只有明确的改名或已知不支持改名的加载器才能证明真实目标。
   const configured = keyOf(MOD_DB, keyConfigs());

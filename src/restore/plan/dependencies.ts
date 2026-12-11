@@ -51,10 +51,12 @@ export function dependencyWarnings(
   env: { game: string; loader: string; selfVersion: string; match?: MatchVersion;
     remote?: readonly Omit<Provider, 'enabled'>[] },
 ): DependencyWarning[] {
+  const bundled = new Set(plan.local?.filter(item => item.kind === 'mod' && item.modInIdb && item.flags?.injected)
+    .map(item => item.addr));
   const installed = new Set(plan.local?.filter(item => item.kind === 'mod' && !item.flags?.injected).map(item => item.addr));
   const chosen = plan.bundle.manifest.mods.items.filter(entry => {
     const addr = modAddrOf(entry);
-    return selected.has(addr) && plan.available.has(addr) && !skipsSelf(entry, false, env.selfVersion)
+    return selected.has(addr) && plan.available.has(addr) && !bundled.has(addr) && !skipsSelf(entry, false, env.selfVersion)
       && !(plan.mode === 'missing' && installed.has(addr));
   });
   const sources = chosen.flatMap(entry => {
@@ -75,7 +77,8 @@ export function dependencyWarnings(
       name: item.label ?? nameOfAddr(item.addr) ?? item.addr,
       alias: item.modAlias,
       ...(item.version ? { version: item.version } : {}),
-      enabled: !item.modInIdb || (!hidden.has(item.addr) && !disabled.has(item.addr)),
+      enabled: bundled.has(item.addr) ? !item.flags?.disabled
+        : !item.modInIdb || (!hidden.has(item.addr) && !disabled.has(item.addr)),
     });
   }
   for (const entry of chosen) {

@@ -77,16 +77,21 @@ export function onModLoaderLoadEnd(id: string, run: () => void): boolean {
   return false;
 }
 
-export async function addMod(name: string, value: ModValue): Promise<boolean> {
-  return (await call('addModIndexDB', name, value)) !== null;
+async function accepted(name: string, ...args: unknown[]): Promise<boolean> {
+  const result = await call(name, ...args);
+  return result !== null && result !== false;
+}
+
+export function addMod(name: string, value: ModValue): Promise<boolean> {
+  return accepted('addModIndexDB', name, value);
 }
 
 export async function removeMod(name: string): Promise<boolean> {
-  return (await call('removeModIndexDB', name)) !== null;
+  return accepted('removeModIndexDB', name);
 }
 
 export async function removeModLocal(name: string): Promise<boolean> {
-  return (await call('removeModLocalStorage', name)) !== null;
+  return accepted('removeModLocalStorage', name);
 }
 
 export async function overwriteOrder(list: string[]): Promise<boolean> {

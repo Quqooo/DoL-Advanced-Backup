@@ -39,6 +39,8 @@ npm run test:game:matrix  # 逐版运行完整宿主回归
 
 原生存档用例随 `npm run test:game` 运行，也可单独执行 `node --test tests/game/native-save.test.mjs`。用例对照同一槽位的模组副本和游戏原生导出，再用原版文件选择器导入模组副本。
 
+使用 Thalia 构建时，将 `AB_GAME_HTML` 指向原始游戏 HTML，外置的 Thalia 脚本和样式按构建布局放在同目录。设置 `AB_GAME_THALIA=1` 后，`npm run test:game` 也会运行 Thalia 专项，覆盖自定义存储键、分块模组包的完整性、干净恢复卸载和宿主内置模组的启停状态。
+
 矩阵读取同级 `games/manifest.json`。从 `0.4.3.3-chs-alpha2.2.0` 起，与 DoLModLoaderBuild 同源、正文未汉化的 chs 本体可作为官方等价宿主。矩阵按清单加载对应的图片包或同目录图片。0.4.2.7 使用包含 ModLoader 的独立 official 构建。也可以显式选择清单中的其他 ModLoader 构建。
 
 ```sh

@@ -37,6 +37,22 @@ export function modMatches(name: string, meta: BootMeta | null | undefined): boo
   return (meta.alias ?? []).includes(name);
 }
 
+export function bootMetaOf(value: unknown): BootMeta | null {
+  if (!value || typeof value !== 'object') return null;
+  const parsed = value as Record<string, unknown>;
+  const nickName = nickOf(parsed.nickName);
+  const alias = modAliasesOf(parsed.alias);
+  const dependenceInfo = modDependenciesOf(parsed.dependenceInfo);
+  return {
+    ...(typeof parsed.name === 'string' && parsed.name ? { name: parsed.name } : {}),
+    ...(typeof parsed.version === 'string' && parsed.version ? { version: parsed.version } : {}),
+    ...(typeof parsed.description === 'string' && parsed.description ? { description: parsed.description } : {}),
+    ...(nickName ? { nickName } : {}),
+    ...(alias.length > 0 ? { alias } : {}),
+    ...(dependenceInfo ? { dependenceInfo } : {}),
+  };
+}
+
 /**
  * 只读压缩包中央目录里的 boot.json，不整包解压。
  * 注入的模组没有文件名，名字也只能从这里取，所以采集与打包共用这一份。
@@ -60,19 +76,7 @@ export async function readBootMeta(value: string | Uint8Array): Promise<BootMeta
     const raw = await readZipEntry(bytes, 'boot.json');
     if (!raw) return null;
     // ModLoader 用 JSON5 读 boot.json，尾逗号很常见；这里跟着宽松一点
-    const parsed = parseLooseJson(new TextDecoder().decode(raw)) as Record<string, unknown> | null;
-    if (!parsed || typeof parsed !== 'object') return null;
-    const nickName = nickOf(parsed.nickName);
-    const alias = modAliasesOf(parsed.alias);
-    const dependenceInfo = modDependenciesOf(parsed.dependenceInfo);
-    return {
-      ...(typeof parsed.name === 'string' && parsed.name ? { name: parsed.name } : {}),
-      ...(typeof parsed.version === 'string' && parsed.version ? { version: parsed.version } : {}),
-      ...(typeof parsed.description === 'string' && parsed.description ? { description: parsed.description } : {}),
-      ...(nickName ? { nickName } : {}),
-      ...(alias.length > 0 ? { alias } : {}),
-      ...(dependenceInfo ? { dependenceInfo } : {}),
-    };
+    return bootMetaOf(parseLooseJson(new TextDecoder().decode(raw)));
   } catch {
     return null;
   }

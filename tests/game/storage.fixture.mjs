@@ -42,7 +42,15 @@ async function digest(value) {
 
 function modLayout() {
   const loader = window.modUtils.getModLoader().getIndexDBLoader().constructor;
-  return { db: loader.dbName, store: loader.storeName, key: `${loader.modDataIndexDBZipPrefix}:${modFile}` };
+  if (typeof loader.getModData === 'function' && loader.K) {
+    return { read: () => loader.getModData(modFile) };
+  }
+  return {
+    async read() {
+      const [[value]] = await readRecords(loader.dbName, [loader.storeName], [`${loader.modDataIndexDBZipPrefix}:${modFile}`]);
+      return value;
+    },
+  };
 }
 
 export async function seed(modBase64) {
@@ -64,8 +72,7 @@ export async function seed(modBase64) {
 
 export async function capture() {
   const [saves, details] = await readRecords(window.idb.dbName, ['saves', 'details'], slots);
-  const mod = modLayout();
-  const [[modValue]] = await readRecords(mod.db, [mod.store], [mod.key]);
+  const modValue = await modLayout().read();
   const meta = (await indexedDB.databases()).find(entry => entry.name === probeDb);
   const db = meta ? await transact(probeDb, [probeStore], 'readonly', async tx => {
     const store = tx.objectStore(probeStore);

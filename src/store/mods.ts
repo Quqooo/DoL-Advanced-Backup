@@ -1,10 +1,11 @@
 import { bytesToBase64 } from '../core/format';
+import { bootMetaOf, type BootMeta } from '../core/bootmeta';
 import { messageError } from '../core/error';
 import { stringifyJson } from '../core/json';
 import type { DeleteResult } from '../core/types';
 import { abortQuietly, close, deleteByKeys, ensureDb, getAllWithKeys, openDb, putRecords, request } from './idb';
 import { listStorageKeys, readKey, removeKeys } from './local';
-import { localModKeys, modKeys, type ModKeys } from './modkeys';
+import { chunkedModLoader, localModKeys, modKeys, type ModKeys } from './modkeys';
 
 export { localModKeys, modKeys };
 export type { ModKeys };
@@ -57,6 +58,21 @@ function valueTypeOf(values: Map<string, ModValue>): ModValueType {
 
 /** 读 ModLoader 的 IndexedDB 层 */
 export async function readIdbMods(): Promise<IdbMods> {
+  if (chunkedModLoader()) {
+    const lists = await readIdbModLists();
+    const { idb } = await readModNames([]);
+    const reader = await openModReader();
+    try {
+      const values = new Map<string, ModValue>();
+      for (const name of idb) {
+        const value = await reader.readLayer('idb', name);
+        if (value !== undefined) values.set(name, value);
+      }
+      return { ...lists, values, valueType: valueTypeOf(values) };
+    } finally {
+      reader.close();
+    }
+  }
   const keys = modKeys();
   const db = await openDb(keys.db);
   if (!db) return { ...emptyLists(), values: new Map(), valueType: 'empty' };
@@ -137,20 +153,56 @@ export async function readIdbModLists(wanted = { order: true, hidden: true }): P
   }
 }
 
+const METADATA_SUFFIX = ':metadata';
+const PART_SUFFIX = /:part:[a-z0-9]+-[a-z0-9]*:\d+$/;
+
+/** 分块与元数据共用包键前缀，只有包主记录才能进入逻辑列表。 */
+function internalModKey(key: string): boolean {
+  return key.endsWith(METADATA_SUFFIX) || PART_SUFFIX.test(key);
+}
+
+function modControlKeys(keys: ModKeys, loader: ReturnType<typeof chunkedModLoader>): Set<unknown> {
+  return new Set([keys.list, keys.hidden, keys.readonlyList, loader?.K.pinned, loader?.K.bundledHash]);
+}
+
+export function assertModInstallName(name: string): void {
+  const loader = chunkedModLoader();
+  if (!loader) return;
+  const keys = modKeys();
+  const key = keys.prefix + name;
+  const control = modControlKeys(keys, loader);
+  if (internalModKey(key) || control.has(key) || control.has(key + METADATA_SUFFIX)) {
+    throw messageError('modLoaderRejected');
+  }
+}
+
+export async function readReadonlyMods(): Promise<string[]> {
+  const list = await chunkedModLoader()?.loadReadonlyModList();
+  if (list === undefined) return [];
+  if (!Array.isArray(list) || list.some(name => typeof name !== 'string')) throw messageError('modListCorrupt');
+  return list;
+}
+
 /** 只要名字时用这个：两层都列，不读模组包本体 */
 /** `opened` 为 false 表示模组库没打开（库名不对 / 宿主没就绪），此时 idb 为空不代表「没装模组」 */
-export async function readModNames(localKeys?: readonly string[]): Promise<{ idb: string[]; local: string[]; opened: boolean }> {
+export async function readModNames(localKeys?: readonly string[]): Promise<{
+  idb: string[]; local: string[]; opened: boolean; readonly?: string[];
+}> {
   const keys = modKeys();
+  const loader = chunkedModLoader();
   const idb: string[] = [];
   const db = await openDb(keys.db);
   let opened = false;
   if (db) {
     try {
       const all = await request(db.transaction(keys.store, 'readonly').objectStore(keys.store).getAllKeys());
+      const seen = loader ? new Set(all) : null;
+      const control = modControlKeys(keys, loader);
       for (const key of all) {
-        const name = String(key);
-        if (!name.startsWith(keys.prefix)) continue;
-        idb.push(name.slice(keys.prefix.length));
+        if (typeof key !== 'string' || control.has(key) || !key.startsWith(keys.prefix)) continue;
+        // 名字恰好带有保留后缀时，存在该名字自己的元数据才视为独立包。
+        if (seen && internalModKey(key) && !seen.has(key + METADATA_SUFFIX)) continue;
+        idb.push(key.slice(keys.prefix.length));
       }
       opened = true;
     } finally {
@@ -160,7 +212,7 @@ export async function readModNames(localKeys?: readonly string[]): Promise<{ idb
   const local = (localKeys ?? listStorageKeys('local'))
     .filter(key => key !== keys.localList && key.startsWith(keys.localPrefix))
     .map(key => key.slice(keys.localPrefix.length));
-  return { idb, local, opened };
+  return { idb, local, opened, ...(loader && opened ? { readonly: await readReadonlyMods() } : {}) };
 }
 
 /**
@@ -219,16 +271,34 @@ function readLocalMod(name: string, keys: ModKeys): string | undefined {
 /** 逐条读模组包：两层都按名取值，IDB 层每条一个事务，不把本地层整批留在 reader 里。 */
 export interface ModReader {
   read(name: string): Promise<ModEntry | undefined>;
+  describeIdb?(name: string): Promise<{ meta: BootMeta; bytes: number } | undefined>;
   readLayer(layer: 'local', name: string): Promise<string | undefined>;
   readLayer(layer: 'idb' | 'local', name: string): Promise<ModValue | undefined>;
   close(): void;
 }
 
+export async function readChunkedMod(
+  loader: NonNullable<ReturnType<typeof chunkedModLoader>>, db: IDBDatabase, keys: ModKeys, name: string,
+): Promise<ModValue | undefined> {
+  const key = keys.prefix + name;
+  if (modControlKeys(keys, loader).has(key)) return undefined;
+  const store = db.transaction(keys.store, 'readonly').objectStore(keys.store);
+  if (internalModKey(key) && await request(store.getKey(key + METADATA_SUFFIX)) === undefined) return undefined;
+  const value = await loader.getModData(name);
+  if (typeof value === 'string' || value instanceof Uint8Array) return value;
+  if (await request(db.transaction(keys.store, 'readonly').objectStore(keys.store).getKey(key)) !== undefined) {
+    // 加载器会对缺块和无效主记录返回 undefined。此时不能把包当作已卸载。
+    throw messageError('modArchiveUnreadable', name);
+  }
+}
+
 export async function openModReader({ idb = true } = {}): Promise<ModReader> {
   const keys = modKeys();
   const db = idb ? await openDb(keys.db) : null;
+  const loader = chunkedModLoader();
   const readIdb = async (name: string): Promise<ModValue | undefined> => {
     if (!db) return undefined;
+    if (loader) return readChunkedMod(loader, db, keys, name);
     const value = await request(db.transaction(keys.store, 'readonly').objectStore(keys.store).get(`${keys.prefix}${name}`));
     return typeof value === 'string' || value instanceof Uint8Array ? value : undefined;
   };
@@ -243,6 +313,16 @@ export async function openModReader({ idb = true } = {}): Promise<ModReader> {
       const local = readLocalMod(name, keys);
       return idb === undefined && local === undefined ? undefined : { idb, local };
     },
+    ...(db && loader?.getModMetadata ? {
+      async describeIdb(name: string) {
+        const meta = bootMetaOf(await loader.getModMetadata?.(name).catch(() => undefined));
+        if (!meta?.name) return undefined;
+        const record = await request(db.transaction(keys.store, 'readonly').objectStore(keys.store)
+          .get(keys.prefix + name + METADATA_SUFFIX)) as { byteLength?: unknown } | undefined;
+        const bytes = record?.byteLength;
+        return typeof bytes === 'number' && Number.isSafeInteger(bytes) && bytes > 0 ? { meta, bytes } : undefined;
+      },
+    } : {}),
     readLayer,
     close: () => close(db),
   };
@@ -273,11 +353,13 @@ async function modDb(): Promise<{ db: IDBDatabase; store: string }> {
 
 /** 值类型按目标库现有条目判定，空库时按加载器版本判定 */
 export async function modValueFor(bytes: Uint8Array, loader: string): Promise<ModValue> {
+  if (chunkedModLoader()) return bytes;
   return prefersBinary(await probeValueType(), loader) ? bytes : bytesToBase64(bytes);
 }
 
 /** 直写一条模组包；控制器可用时由调用方优先走 `addModIndexDB` */
 export async function writeModValue(name: string, value: ModValue): Promise<void> {
+  if (chunkedModLoader()) throw messageError('modLoaderRejected');
   const { db, store } = await modDb();
   try {
     await putRecords(db, store, [{ key: `${modKeys().prefix}${name}`, value }]);
@@ -288,6 +370,7 @@ export async function writeModValue(name: string, value: ModValue): Promise<void
 
 /** 两侧一起删：只删一层会留下同名副本；删除失败与原本不存在分开返回 */
 export async function deleteModValue(name: string): Promise<DeleteResult> {
+  if (chunkedModLoader()) return { status: 'failed', error: messageError('deleteFailed') };
   const keys = modKeys();
   const key = `${keys.prefix}${name}`;
   let existed = readKey(`${keys.localPrefix}${name}`) !== null;
@@ -322,23 +405,43 @@ async function deleteModList(name: 'order' | 'hidden'): Promise<boolean> {
       tx.oncomplete = () => error === undefined ? resolve(deleted) : reject(error);
       tx.onabort = () => reject(error ?? tx.error ?? messageError('deleteFailed'));
       try {
-        const entry = tx.objectStore(keys.store).openCursor(key);
-        entry.onsuccess = () => {
-          const cursor = entry.result;
-          if (!cursor) return;
-          if (!parseList(cursor.value).valid) {
-            // 扫描后值可能已损坏；不能把内容未知的键当作已确认的有效列表删除。
-            error = messageError('deleteFailed');
-            return;
-          }
-          try {
-            cursor.delete();
-            deleted = true;
-          } catch (cause) {
-            error = cause;
-            abortQuietly(tx);
-          }
+        const store = tx.objectStore(keys.store);
+        const clearList = (protectedNames: ReadonlySet<string>) => {
+          const entry = store.openCursor(key);
+          entry.onsuccess = () => {
+            const cursor = entry.result;
+            if (!cursor) return;
+            const list = parseList(cursor.value);
+            if (!list.valid) {
+              // 扫描后值可能已损坏；不能把内容未知的键当作已确认的有效列表删除。
+              error = messageError('deleteFailed');
+              return;
+            }
+            const retained = list.values.filter(item => protectedNames.has(item));
+            try {
+              if (retained.length === 0) cursor.delete();
+              else if (retained.length < list.values.length) cursor.update(stringifyJson(retained));
+              else return;
+              deleted = true;
+            } catch (cause) {
+              error = cause;
+              abortQuietly(tx);
+            }
+          };
         };
+        if (keys.readonlyList) {
+          const readonly = store.get(keys.readonlyList);
+          readonly.onsuccess = () => {
+            const list = parseList(readonly.result);
+            if (!list.valid && readonly.result !== undefined) {
+              error = messageError('deleteFailed');
+              return;
+            }
+            clearList(new Set(list.values));
+          };
+        } else {
+          clearList(new Set());
+        }
       } catch (cause) {
         error = cause;
         abortQuietly(tx);
@@ -349,7 +452,7 @@ async function deleteModList(name: 'order' | 'hidden'): Promise<boolean> {
   }
 }
 
-/** 列表键原样写入；null 表示删除，返回删除是否真实提交。 */
+/** 列表键原样写入；null 清除可删除的成员，返回清除是否已提交。 */
 export async function writeModList(name: 'order' | 'hidden', list: string[] | null): Promise<boolean> {
   if (list === null) return deleteModList(name);
   const keys = modKeys();

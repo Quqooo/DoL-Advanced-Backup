@@ -33,9 +33,12 @@ const stub = {
           const memory = globalThis.__abMemory;
           if (memory.failNames) throw new Error('unavailable mod names');
           const names = memory.names;
-          return { idb: [...names.idb], local: [...names.local], opened: names.opened };
+          return { idb: [...names.idb], local: [...names.local], opened: names.opened, readonly: names.readonly };
         }
         export async function modValueFor(bytes) { return bytes; }
+        export function assertModInstallName() {}
+        export async function readReadonlyMods() { return globalThis.__abMemory.names.readonly ?? []; }
+        export async function readChunkedMod() { throw new Error('unexpected chunked read'); }
       `,
     }));
     build.onLoad({ filter: /^store-address$/, namespace: 'stub' }, () => ({
@@ -201,6 +204,24 @@ reset({ enabled: [], hidden: [], orderPresent: false }, ['protected.mod.zip']);
 const deletedOrder = makeState({ mode: 'clean', selected: [], sections: null });
 await reconcileModOrder(deletedOrder, true);
 eq('镜像删除的顺序列表不会被对账重建', memory.writes, []);
+
+reset({ enabled: ['a.mod.zip', 'builtin-on.zip'], hidden: ['builtin-off.zip'], hiddenPresent: true },
+  ['a.mod.zip', 'builtin-on.zip', 'builtin-off.zip']);
+memory.names.readonly = ['builtin-on.zip', 'builtin-off.zip'];
+const bundled = makeState({
+  mode: 'clean',
+  selected: ['modlist:order', 'modlist:hidden'],
+  sections: { order: ['a.mod.zip', 'builtin-off.zip'], hidden: ['builtin-on.zip'] },
+});
+await applyMods(bundled);
+await reconcileModOrder(bundled);
+eq('内置模组保留本机启用状态和顺序', memory.lists.enabled, ['a.mod.zip', 'builtin-on.zip']);
+eq('内置模组保留本机禁用状态', memory.lists.hidden, ['builtin-off.zip']);
+
+reset({ enabled: ['builtin-on.zip'], hidden: [] }, ['a.mod.zip', 'builtin-on.zip']);
+memory.names.readonly = ['builtin-on.zip'];
+await reconcileModOrder(deletedOrder, true);
+eq('镜像保留内置顺序成员时不补回普通成员', memory.writes, []);
 
 /* 逐名卸载的身份保护由 mod-layer-protection 集成桩覆盖。 */
 

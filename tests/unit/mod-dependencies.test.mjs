@@ -94,3 +94,14 @@ eq('干净恢复删掉未勾选的提供者', describe(run({
   local: [localMod('Base', '2.1.0')],
   selected: [modAddr('Needy.mod.zip')],
 })), ['missing:Needy:Base']);
+
+eq('干净恢复依赖预览使用本机内置模组版本', describe(run({
+  mode: 'clean',
+  local: [localMod('Base', '1.0.0', { flags: { injected: true } })],
+  pack: [needy('Needy'), packEntry('Base', '2.1.0')],
+})), ['version:Needy:Base']);
+eq('干净恢复依赖预览保留本机内置模组的禁用状态', describe(run({
+  mode: 'clean',
+  local: [localMod('Base', '2.1.0', { flags: { injected: true, disabled: true } })],
+  pack: [needy('Needy'), packEntry('Base', '2.1.0')],
+})), ['disabled:Needy:Base']);
