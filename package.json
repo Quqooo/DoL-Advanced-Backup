@@ -7,11 +7,16 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "pack": "node scripts/build.mjs && node scripts/pack.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"tests/unit/*.test.mjs\"",
+    "test:browser": "node --test \"tests/browser/*.test.mjs\"",
+    "test:build": "node --test \"tests/build/*.test.mjs\""
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
     "fflate": "^0.8.2",
+    "jszip": "3.10.2",
+    "playwright": "1.65.2",
     "typescript": "^7.0.2"
   },
   "dependencies": {

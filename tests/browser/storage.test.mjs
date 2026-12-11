@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { bundle } from '../support/bundle.mjs';
+
+let server;
+let browser;
+let origin;
+
+before(async () => {
+  const fixture = await bundle({
+    entryPoints: [fileURLToPath(new URL('./storage.fixture.mjs', import.meta.url))],
+    format: 'esm',
+  });
+  server = createServer((request, response) => {
+    if (request.url === '/storage.mjs') {
+      response.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' }).end(fixture);
+    } else if (request.url === '/') {
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end('<!doctype html><title>Storage tests</title>');
+    } else {
+      response.writeHead(404).end();
+    }
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  origin = `http://127.0.0.1:${server.address().port}`;
+  browser = await chromium.launch({ channel: process.env.ADVBK_CHROMIUM_CHANNEL || undefined });
+});
+
+after(async () => {
+  try {
+    await browser?.close();
+  } finally {
+    if (server?.listening) {
+      await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+  }
+});
+
+function storageTest(name, run) {
+  test(name, { timeout: 30_000 }, async t => {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    await page.goto(origin);
+    await run(page);
+  });
+}
+
+function store(name, keyPath, records, indexes = []) {
+  return { name, keyPath, records, indexes, autoIncrement: false };
+}
+
+storageTest('覆盖恢复的复合主键错配会回滚全部仓的清空和写入', async page => {
+  const name = 'compound-keys';
+  const original = {
+    name,
+    version: 5,
+    stores: [
+      store('compounds', ['group', 'id'], [
+        { key: ['old', 1], value: { group: 'old', id: 1 } },
+      ]),
+      store('unselected', null, [{ key: 'local', value: '原有记录' }]),
+    ],
+  };
+  const invalid = {
+    name,
+    version: 5,
+    stores: [
+      store('compounds', ['group', 'id'], [
+        { key: ['new', 1], value: { group: 'new', id: 1 } },
+        { key: ['new', 2], value: { group: 'new', id: 3 } },
+      ]),
+    ],
+  };
+
+  const result = await page.evaluate(async ({ original, invalid }) => {
+    const { seedDatabase, overwriteDatabase, databaseState } = await import('/storage.mjs');
+    await seedDatabase(original);
+    const before = await databaseState(original.name);
+    const write = await overwriteDatabase(invalid);
+    return { write, before, after: await databaseState(original.name) };
+  }, { original, invalid });
+
+  assert.deepEqual(result.write, { error: 'dbRecordKeyMismatch' });
+  assert.deepEqual(result.after, result.before);
+});
+
+storageTest('新库首批记录违反唯一索引时不留下空库，修正后按包内版本建库', async page => {
+  const name = 'unique-index';
+  const first = { key: ['a', 1], value: { group: 'a', id: 1, tag: 'same' } };
+  const duplicate = { key: ['a', 2], value: { group: 'a', id: 2, tag: 'same' } };
+  const corrected = { ...duplicate, value: { ...duplicate.value, tag: 'different' } };
+  const uniqueTag = { name: 'by-tag', keyPath: 'tag', unique: true, multiEntry: false };
+  const invalid = {
+    name,
+    version: 2,
+    stores: [store('records', ['group', 'id'], [first, duplicate], [uniqueTag])],
+  };
+  const valid = {
+    name,
+    version: 3,
+    stores: [store('records', ['group', 'id'], [first, corrected], [uniqueTag])],
+  };
+
+  const result = await page.evaluate(async ({ invalid, valid }) => {
+    const { overwriteDatabase, databaseState } = await import('/storage.mjs');
+    const failed = await overwriteDatabase(invalid);
+    const afterFailure = await databaseState(invalid.name);
+    const retry = await overwriteDatabase(valid);
+    return { failed, afterFailure, retry, restored: await databaseState(valid.name) };
+  }, { invalid, valid });
+
+  assert.ok(result.failed.error, '唯一索引冲突应导致写入失败');
+  assert.equal(result.afterFailure, null);
+  assert.deepEqual(result.retry, { outcome: { records: 2, cleared: true } });
+  assert.deepEqual(result.restored, {
+    version: 3,
+    stores: [{
+      name: 'records',
+      keyPath: ['group', 'id'],
+      indexes: [uniqueTag],
+      keys: [first.key, corrected.key],
+      values: [first.value, corrected.value],
+    }],
+  });
+});
+
+storageTest('普通库的备份含缺失仓时保留本机全部记录与版本', async page => {
+  const existing = store('present', null, [{ key: 'local', value: '旧记录' }]);
+  const incoming = store('present', null, [{ key: 'incoming', value: '新记录' }]);
+  const name = 'regular';
+  const original = { name, version: 2, stores: [existing] };
+  const invalid = { name, version: 4, stores: [incoming, store('missing', null, [])] };
+
+  const result = await page.evaluate(async ({ original, invalid }) => {
+    const { seedDatabase, overwriteDatabase, databaseState } = await import('/storage.mjs');
+    await seedDatabase(original);
+    const write = await overwriteDatabase(invalid);
+    return { write, restored: await databaseState(original.name) };
+  }, { original, invalid });
+
+  assert.deepEqual(result, {
+    write: { error: 'dbSchemaMismatch' },
+    restored: {
+      version: 2,
+      stores: [{ name: 'present', keyPath: null, indexes: [], keys: ['local'], values: ['旧记录'] }],
+    },
+  });
+});
+
+storageTest('由模组管理的数据库仅覆盖兼容的现有仓', async page => {
+  const name = 'maplebirch';
+  const original = {
+    name,
+    version: 2,
+    stores: [
+      store('kept', null, [{ key: 'local', value: '仍需保留' }]),
+      store('shared', null, [{ key: 'local', value: '将被覆盖' }]),
+    ],
+  };
+  const missingIndex = { name: 'by-tag', keyPath: 'tag', unique: false, multiEntry: false };
+  const dump = {
+    name,
+    version: 3,
+    stores: [
+      store('missing', null, []),
+      store('kept', 'id', [{ key: 'package', value: { id: 'package' } }]),
+      store('shared', null, [{ key: 'package', value: { tag: '已恢复' } }], [missingIndex]),
+    ],
+  };
+
+  const result = await page.evaluate(async ({ original, dump }) => {
+    const { seedDatabase, overwriteDatabase, databaseState } = await import('/storage.mjs');
+    const absent = await overwriteDatabase(dump);
+    const before = await databaseState(original.name);
+    await seedDatabase(original);
+    const write = await overwriteDatabase(dump);
+    return { absent, before, write, restored: await databaseState(original.name) };
+  }, { original, dump });
+
+  assert.deepEqual(result.absent, { outcome: { records: 0, cleared: false, skipped: true } });
+  assert.equal(result.before, null);
+  assert.deepEqual(result.write, { outcome: { records: 1, cleared: true } });
+  assert.deepEqual(result.restored, {
+    version: 2,
+    stores: [
+      { name: 'kept', keyPath: null, indexes: [], keys: ['local'], values: ['仍需保留'] },
+      { name: 'shared', keyPath: null, indexes: [], keys: ['package'], values: [{ tag: '已恢复' }] },
+    ],
+  });
+});
