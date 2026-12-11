@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -78,23 +82,33 @@ jobs:
           echo "asset: ${asset}"
 
           case "${GITHUB_REF_NAME}" in
-            *-*) pre="--prerelease" ;;
-            *)   pre="" ;;
+            *-*) pre=(--prerelease) ;;
+            *)   pre=() ;;
           esac
 
-          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release edit "${GITHUB_REF_NAME}" --notes-file notes.md $pre
-            gh release view "${GITHUB_REF_NAME}" \
-              --json assets \
-              --jq '.assets[] | select(.name | endswith(".mod.zip")) | .name' \
-              | while read -r old; do
-                  echo "removing stale asset: ${old}"
-                  gh release delete-asset "${GITHUB_REF_NAME}" "$old" -y
-                done
-            gh release upload "${GITHUB_REF_NAME}" $asset --clobber
-          else
-            gh release create "${GITHUB_REF_NAME}" $asset \
-              --title "AdvancedBackup-${GITHUB_REF_NAME}" \
-              --notes-file notes.md \
-              $pre
+          if ! gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            if result=$(gh release create "${GITHUB_REF_NAME}" "$asset" \
+              --title "AdvancedBackup-${GITHUB_REF_NAME}" --verify-tag \
+              --notes-file notes.md "${pre[@]}" 2>&1); then
+              printf '%s\n' "$result"
+              exit 0
+            fi
+            # 其他发布来源可能在查询和创建之间提交了同一标签的 Release。
+            if [[ "$result" != *'Release.tag_name already exists'* ]] ||
+              ! gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+              printf '%s\n' "$result" >&2
+              exit 1
+            fi
+            echo "Release already exists for ${GITHUB_REF_NAME}; updating it."
           fi
+
+          gh release edit "${GITHUB_REF_NAME}" --notes-file notes.md "${pre[@]}"
+          gh release upload "${GITHUB_REF_NAME}" "$asset" --clobber
+          gh release view "${GITHUB_REF_NAME}" \
+            --json assets \
+            --jq '.assets[] | select(.name | endswith(".mod.zip")) | .name' \
+            | while IFS= read -r old; do
+                if [[ "$old" == "${asset##*/}" ]]; then continue; fi
+                echo "removing stale asset: ${old}"
+                gh release delete-asset "${GITHUB_REF_NAME}" "$old" -y
+              done
