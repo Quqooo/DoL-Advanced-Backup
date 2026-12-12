@@ -1,5 +1,12 @@
 import { crc32 } from 'node:zlib';
-import { setTimeout as sleep } from 'node:timers/promises';
+/** 连续两帧让布局观察器及其下一帧回调完成。 */
+export async function afterLayout(cdp) {
+  await cdp.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+}
+
+export async function waitUntil(cdp, condition) {
+  if (!await cdp.waitFor(condition, 30000)) throw new Error('等待页面状态超时 ' + condition);
+}
 
 const hex32 = value => (value >>> 0).toString(16).padStart(8, '0');
 
@@ -66,7 +73,7 @@ async function rescan(cdp) {
   if (!await cdp.waitFor(`document.querySelector('[data-advbk-pane="export"] [data-advbk-scan="ready"]')`, 30000)) {
     throw new Error('重新扫描后界面未进入就绪状态');
   }
-  await sleep(200);
+  await afterLayout(cdp);
 }
 
 /**
@@ -91,4 +98,4 @@ async function runImport(cdp, name, mode, extra) {
   return cdp.evaluate('window.__abJob.result ?? { failed: -1, failures: [String(window.__abJob.error)] }');
 }
 
-export { diffLines, fullSelection, hex32, loaderAtLeast, reloadPage, repack, rescan, runImport, sleep };
+export { diffLines, fullSelection, hex32, loaderAtLeast, reloadPage, repack, rescan, runImport };

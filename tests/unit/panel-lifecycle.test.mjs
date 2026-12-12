@@ -3,38 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { load } from '../support/unit.mjs';
 
-class Element {
-  constructor(tag) {
-    this.tagName = tag;
-    this.children = [];
-    this.dataset = {};
-    this.attributes = {};
-    this.listeners = new Map();
-    this.className = '';
-    this.classList = { toggle() {}, add() {}, remove() {} };
-    this.parent = null;
-    this.ownText = '';
-    this.disabled = false;
-    this.hidden = false;
-    this.tabIndex = 0;
-  }
-  get isConnected() { return this.tagName === 'body' || Boolean(this.parent?.isConnected); }
-  get textContent() { return this.ownText + this.children.map(child => child.textContent).join(''); }
-  set textContent(value) { this.replaceChildren(); this.ownText = String(value); }
-  append(...children) { for (const child of children) this.appendChild(child); }
-  appendChild(child) { child.parent = this; this.children.push(child); return child; }
-  replaceChildren(...children) { this.children = []; this.ownText = ''; this.append(...children); }
-  setAttribute(name, value) { this.attributes[name] = String(value); }
-  addEventListener(name, listener) {
-    const list = this.listeners.get(name) ?? [];
-    list.push(listener);
-    this.listeners.set(name, list);
-  }
-  dispatch(name, event = {}) { for (const listener of this.listeners.get(name) ?? []) listener(event); }
-  remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); this.parent = null; }
-  focus() { document.activeElement = this; }
-}
-const descendants = node => [node, ...node.children.flatMap(descendants)];
+import { Element, descendants } from '../support/panel-dom.mjs';
 
 globalThis.document = {
   body: new Element('body'),
@@ -117,6 +86,9 @@ test('分页支持左右方向键循环、Home 与 End，并同步焦点和选�
     let prevented = false;
     tab.dispatch('keydown', { key: value, preventDefault() { prevented = true; } });
     assert.equal(prevented, true);
+    const visible = descendants(panel).filter(node => node.attributes.role === 'tabpanel' && !node.hidden);
+    assert.deepEqual(visible.map(node => node.id), [selected().attributes['aria-controls']]);
+    assert.equal(visible[0].attributes['aria-labelledby'], selected().id);
   };
   assert.equal(selected().dataset.advbkSubtab, 'export');
   key(tabs[0], 'ArrowLeft');

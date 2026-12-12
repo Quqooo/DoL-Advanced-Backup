@@ -4,51 +4,8 @@ import test from 'node:test';
 import { load } from '../support/unit.mjs';
 
 
-class Element {
-  constructor(tag = 'div') {
-    this.tagName = tag;
-    this.children = [];
-    this.dataset = {};
-    this.attributes = {};
-    this.listeners = new Map();
-    this.style = {};
-    this.className = '';
-    this.ownText = '';
-    this.disabled = false;
-    this.hidden = false;
-    this.options = [];
-    this.value = '';
-    this.checked = true;
-    this.classList = { toggle() {}, add() {}, remove() {}, contains: () => false };
-  }
-  get isConnected() { return true; }
-  get textContent() { return this.ownText + this.children.map(child => child.textContent).join(''); }
-  set textContent(text) { this.replaceChildren(); this.ownText = String(text); }
-  append(...children) { children.forEach(child => this.appendChild(child)); }
-  appendChild(child) {
-    if (this.tagName === 'select' && child.tagName === 'option') this.options.push(child);
-    child.parent = this;
-    this.children.push(child);
-    return child;
-  }
-  replaceChildren(...children) {
-    this.children = [];
-    this.options = [];
-    this.ownText = '';
-    this.append(...children);
-  }
-  setAttribute(name, value) { this.attributes[name] = value; }
-  addEventListener(name, listener) {
-    const list = this.listeners.get(name) ?? [];
-    list.push(listener);
-    this.listeners.set(name, list);
-  }
-  dispatch(name) { for (const listener of this.listeners.get(name) ?? []) listener(); }
-  remove() {}
-}
-function nodes(el, match) {
-  return [...(match(el) ? [el] : []), ...el.children.flatMap(child => nodes(child, match))];
-}
+import { Element, nodes } from '../support/panel-dom.mjs';
+
 function deferred() {
   let resolve;
   let reject;

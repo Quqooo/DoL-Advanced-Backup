@@ -2,7 +2,7 @@ import path from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
 import { listEntries } from '../../support/zip-info.mjs';
-import { rescan, sleep } from '../regression-helpers.mjs';
+import { rescan, afterLayout } from '../regression-helpers.mjs';
 
 export function createSnapshotsScenarios({ check, UPLOAD_DIR, SHOT }) {
   /**
@@ -212,8 +212,8 @@ export function createSnapshotsScenarios({ check, UPLOAD_DIR, SHOT }) {
     await cdp.evaluate(`document.querySelector('[data-advbk-pane="snapshots"] .advbk-row[data-snapshot="${manualId}"] [data-advbk-snapshot-action="rename"]').click(); true`);
     await cdp.waitFor(`document.querySelector('[data-advbk-input]')?.value === 'probe-renamed'`, 20000);
     await cdp.evaluate(`document.querySelector('[data-advbk-input]').value = '  '; document.querySelector('[data-advbk-answer="ok"]').click(); true`);
-    const cleared = await cdp.waitFor(`document.querySelector('[data-advbk-pane="snapshots"] .advbk-row[data-snapshot="${manualId}"] [data-advbk-snapshot-action="restore"]:not([disabled])') && document.querySelector('[data-advbk-pane="snapshots"] .advbk-row[data-snapshot="${manualId}"] .advbk-row-label')?.textContent !== 'probe-renamed'`, 20000);
-    check('清空快照名称后恢复默认名称', Boolean(cleared), String(cleared));
+    const labelCleared = await cdp.waitFor(`document.querySelector('[data-advbk-pane="snapshots"] .advbk-row[data-snapshot="${manualId}"] [data-advbk-snapshot-action="restore"]:not([disabled])') && document.querySelector('[data-advbk-pane="snapshots"] .advbk-row[data-snapshot="${manualId}"] .advbk-row-label')?.textContent !== 'probe-renamed'`, 20000);
+    check('清空快照名称后恢复默认名称', Boolean(labelCleared), String(labelCleared));
 
     // 从快照页点「恢复」：切到恢复页时模式应预选干净（回到那一刻的意图），
     // 但这只是这一次的默认值，偏好不能被改写——否则下次导入普通 zip 也默认删数据
@@ -428,7 +428,7 @@ export function createSnapshotsScenarios({ check, UPLOAD_DIR, SHOT }) {
       grown.last > grown.before && grown.min >= grown.before,
       JSON.stringify(grown),
     );
-    await sleep(200);
+    await afterLayout(cdp);
     await cdp.evaluate(`document.querySelector('[data-advbk-pane="export"] [data-advbk-view="expand"]').click(); true`);
 
     const pager = await cdp.evaluate(`(() => {
@@ -750,7 +750,7 @@ export function createSnapshotsScenarios({ check, UPLOAD_DIR, SHOT }) {
     // 窄屏（手机）来源区两个入口各占一行，都得写满整行：原版按钮带 max-width，光靠 align-items 撑不开
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 400, height: 800, deviceScaleFactor: 1, mobile: true });
     await cdp.evaluate(`document.querySelector('[data-advbk-subtab="import"]').click(); true`);
-    await sleep(400);
+    await afterLayout(cdp);
     const narrow = await cdp.evaluate(`(() => {
     const row = document.querySelector('[data-advbk-pane="import"] .advbk-source-controls');
     const button = row.querySelector('button');

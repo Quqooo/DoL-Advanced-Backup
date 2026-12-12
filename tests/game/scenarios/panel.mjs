@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { MOD_LAYOUT } from '../regression-fixtures.mjs';
-import { rescan, sleep } from '../regression-helpers.mjs';
+import { rescan, afterLayout, waitUntil } from '../regression-helpers.mjs';
 
 export function createPanelScenarios({ check, SHOT }) {
   async function tooltipChecks(cdp) {
@@ -50,7 +50,7 @@ export function createPanelScenarios({ check, SHOT }) {
     const tabReady = await cdp.waitFor('document.querySelector("#overlayTabs span[data-advbk-tab]")', 15000);
     check('存档弹窗出现模组分页', tabReady);
     // 存档列表是异步渲染的，等它落定再切页
-    await sleep(800);
+    await waitUntil(cdp, `document.querySelector('#customOverlayContent')?.innerText.trim().length > 0`);
 
     const tabInfo = await cdp.evaluate(`(() => {
     const bar = document.getElementById('overlayTabs');
@@ -91,7 +91,7 @@ export function createPanelScenarios({ check, SHOT }) {
     // 体积列是下界宽度而不是定宽：`≥ 179.5 MB` 比一列还长，写死会把末字裁掉
     // 先全部展开：折叠分组里的行 rect 是 0，量了等于没量
     await cdp.evaluate(`document.querySelector('[data-advbk-view="expand"]').click(); true`);
-    await sleep(300);
+    await afterLayout(cdp);
     const sizeColumn = await cdp.evaluate(`(() => {
     const pane = document.querySelector('[data-advbk-pane="export"]');
     // 只量真的排过版的节点：折叠分组里的行 rect 是 0，量了等于没量
@@ -181,7 +181,7 @@ export function createPanelScenarios({ check, SHOT }) {
     if (SHOT) {
       // 截图前全部展开：折叠状态看不出分组层级与第二行
       await cdp.evaluate(`document.querySelector('[data-advbk-view="expand"]').click(); true`);
-      await sleep(300);
+      await afterLayout(cdp);
       const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
       await mkdir(path.dirname(SHOT), { recursive: true });
       await writeFile(SHOT, Buffer.from(shot.data, 'base64'));
@@ -261,7 +261,7 @@ export function createPanelScenarios({ check, SHOT }) {
     // 切回原版分页，再切回来，DOM 应复用同一节点
     await cdp.evaluate(`window.__advbkPanel = document.querySelector('.advbk'); true`);
     await cdp.evaluate(`(() => { const b = [...document.querySelectorAll('#overlayTabs button')].find(x => !x.querySelector('span[data-advbk-tab]')); b.click(); return true; })()`);
-    await sleep(400);
+    await waitUntil(cdp, `!document.querySelector('.advbk-host') || document.querySelector('.advbk-host').hidden`);
     const away = await cdp.evaluate(`(() => {
     const host = document.querySelector('.advbk-host');
     return { hostHidden: !host || host.hidden, same: window.__advbkPanel === document.querySelector('.advbk') };
@@ -270,7 +270,7 @@ export function createPanelScenarios({ check, SHOT }) {
     const scansBefore = await cdp.evaluate('window.AdvancedBackup.debug.scanCount()');
 
     await cdp.evaluate(`document.querySelector('#overlayTabs span[data-advbk-tab]').click(); true`);
-    await sleep(400);
+    await waitUntil(cdp, `document.querySelector('.advbk-host')?.hidden === false`);
     const back = await cdp.evaluate(`({
     visible: !!document.querySelector('.advbk-host') && !document.querySelector('.advbk-host').hidden,
     same: window.__advbkPanel === document.querySelector('.advbk'),
@@ -290,9 +290,9 @@ export function createPanelScenarios({ check, SHOT }) {
     if (other) other.click();
     return true;
   })()`);
-    await sleep(60);
+    await waitUntil(cdp, `!document.querySelector('.advbk-host') || document.querySelector('.advbk-host').hidden`);
     await cdp.evaluate(`document.querySelector('#overlayTabs span[data-advbk-tab]').click(); true`);
-    await sleep(600);
+    await waitUntil(cdp, `document.querySelector('.advbk-host')?.hidden === false`);
 
     const watch = await cdp.evaluate(`(async () => {
     const content = document.getElementById('customOverlayContent');
@@ -321,7 +321,7 @@ export function createPanelScenarios({ check, SHOT }) {
 
     // 停在模组分页关闭覆盖层，再重新打开：原版分页不能是空白
     await cdp.evaluate(`closeOverlay(); true`);
-    await sleep(600);
+    await waitUntil(cdp, `!document.querySelector('#customOverlay') || document.querySelector('#customOverlay').classList.contains('hidden')`);
     // 与 AdvancedBackup.open() 同一路径：只重开存档页，停在默认的 Saves 分页
     await cdp.evaluate(`(() => {
     const descriptor = Object.getOwnPropertyDescriptor(window, 'event');
@@ -335,7 +335,7 @@ export function createPanelScenarios({ check, SHOT }) {
     }
     return true;
   })()`);
-    await sleep(1200);
+    await waitUntil(cdp, `document.querySelector('#customOverlayContent')?.innerText.trim().length > 0 && !document.querySelector('#customOverlay').classList.contains('hidden')`);
     const reopened = await cdp.evaluate(`(() => {
     const content = document.getElementById('customOverlayContent');
     const overlay = document.getElementById('customOverlay');
@@ -349,7 +349,7 @@ export function createPanelScenarios({ check, SHOT }) {
     check('停在模组分页关闭后重开，原版内容可见', !reopened.shim && !reopened.panel && reopened.visible > 0 && !reopened.overlayHidden, JSON.stringify(reopened));
     // 恢复成「覆盖层开着、停在模组分页」，后面的检查依赖这个状态
     await cdp.evaluate(`document.querySelector('#overlayTabs span[data-advbk-tab]').click(); true`);
-    await sleep(800);
+    await waitUntil(cdp, `document.querySelector('.advbk-host')?.hidden === false`);
   }
 
   async function sessionChecks(cdp) {
@@ -382,9 +382,9 @@ export function createPanelScenarios({ check, SHOT }) {
 
     if (SHOT) {
       await cdp.evaluate(`document.querySelector('[data-advbk-view="expand"]').click(); true`);
-      await sleep(300);
+      await afterLayout(cdp);
       await cdp.evaluate(`document.querySelector('[data-advbk-group-section="session/state"]')?.scrollIntoView({ block: 'center' }); true`);
-      await sleep(200);
+      await afterLayout(cdp);
       const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
       await writeFile(SHOT.replace(/\.png$/i, '-session.png'), Buffer.from(shot.data, 'base64'));
     }

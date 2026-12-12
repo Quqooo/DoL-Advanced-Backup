@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { crc32 } from 'node:zlib';
 import { zipSync, unzipSync } from 'fflate';
 import { MOD_LAYOUT, RESTORE_HELPERS } from '../regression-fixtures.mjs';
-import { diffLines, fullSelection, hex32, reloadPage, repack, rescan, runImport, sleep } from '../regression-helpers.mjs';
+import { diffLines, fullSelection, hex32, reloadPage, repack, rescan, runImport, afterLayout, waitUntil } from '../regression-helpers.mjs';
 
 export function createRestoreScenarios({ check, UPLOAD_DIR, SHOT }) {
   async function restoreChecks(cdp) {
@@ -164,7 +164,7 @@ export function createRestoreScenarios({ check, UPLOAD_DIR, SHOT }) {
       `document.querySelector('[data-advbk-pane="import"] [data-advbk-summary]')?.hidden === false`,
       60000,
     );
-    await sleep(600);
+    await waitUntil(cdp, `window.__abStream.done`);
     const streamEvidence = await cdp.evaluate('window.__abStream');
     check(
       '读包时条目先上树、摘要随后才出',
@@ -440,7 +440,7 @@ export function createRestoreScenarios({ check, UPLOAD_DIR, SHOT }) {
     const { result: picker } = await cdp.send('Runtime.evaluate', { expression: `document.querySelector('input[data-advbk-file]')` });
     await cdp.send('DOM.setFileInputFiles', { objectId: picker.objectId, files: [source] });
     await cdp.waitFor(`document.querySelector('[data-advbk-pane="import"] [data-advbk-summary]')?.hidden === false`, 60000);
-    await sleep(600);
+    await afterLayout(cdp);
     // 默认模式是合并：本机种着独有数据，但「不会删」的模式不该挂出删除预告
     const mergeHint = await cdp.evaluate(`document.querySelector('[data-advbk-pane="import"] [data-advbk-summary]')?.textContent ?? ''`);
     check('非干净恢复不预告删除', !/(删除|delete)/i.test(mergeHint), mergeHint.slice(0, 100));
@@ -1054,7 +1054,7 @@ export function createRestoreScenarios({ check, UPLOAD_DIR, SHOT }) {
   async function otherChecks(cdp) {
     await cdp.evaluate(`document.querySelector('[data-advbk-subtab="other"]').click(); true`);
     // 首次渲染时面板还没进 DOM，排布由 ResizeObserver 在下一帧纠正，读之前先等它
-    await sleep(400);
+    await afterLayout(cdp);
     const layout = await cdp.evaluate(`(() => {
     const pane = document.querySelector('[data-advbk-pane="other"]');
     return {
@@ -1110,10 +1110,10 @@ export function createRestoreScenarios({ check, UPLOAD_DIR, SHOT }) {
 
     // 这台机器的面板宽度取决于游戏 UI 缩放：把列表撑过门槛，表格那一侧才测得到结构与表头对齐
     await cdp.evaluate(`document.querySelector('[data-advbk-pane="other"] .advbk-spec-list').style.width = '1000px'; true`);
-    await sleep(400);
+    await afterLayout(cdp);
     const forced = await specShape();
     await cdp.evaluate(`document.querySelector('[data-advbk-pane="other"] .advbk-spec-list').style.width = ''; true`);
-    await sleep(400);
+    await afterLayout(cdp);
     const restoredShape = await specShape();
     check(
       '宽屏一张五列表、模式名居中、每行四项',

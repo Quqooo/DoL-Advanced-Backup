@@ -3,79 +3,7 @@ import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 import { load } from '../support/unit.mjs';
 
-class ClassList {
-  constructor(owner) { this.owner = owner; this.values = new Set(); }
-  add(...names) { for (const name of names) this.values.add(name); this.sync(); }
-  remove(...names) { for (const name of names) this.values.delete(name); this.sync(); }
-  toggle(name, force) {
-    const add = force === undefined ? !this.values.has(name) : force;
-    if (add) this.values.add(name); else this.values.delete(name);
-    this.sync();
-  }
-  contains(name) { return this.values.has(name); }
-  sync() {
-    this.owner.className = [...this.owner.className.split(/\s+/).filter(name => name && !name.startsWith('advbk-row-locked')), ...this.values].join(' ');
-  }
-}
-class Element {
-  constructor(tag) {
-    this.tagName = tag;
-    this.children = [];
-    this.dataset = {};
-    this.attributes = {};
-    this.listeners = new Map();
-    this.className = '';
-    this.classList = new ClassList(this);
-    this.ownText = '';
-    this.parent = null;
-    this.checked = false;
-    this.disabled = false;
-    this.hidden = false;
-    this.style = {};
-  }
-  get textContent() { return this.ownText + this.children.map(child => child.textContent).join(''); }
-  set textContent(value) { this.replaceChildren(); this.ownText = String(value); }
-  get firstChild() { return this.children[0] ?? null; }
-  get nextSibling() {
-    if (!this.parent) return null;
-    return this.parent.children[this.parent.children.indexOf(this) + 1] ?? null;
-  }
-  append(...children) { for (const child of children) this.appendChild(child); }
-  appendChild(child) { child.remove(); child.parent = this; this.children.push(child); return child; }
-  insertBefore(child, anchor) {
-    child.remove();
-    child.parent = this;
-    const index = anchor ? this.children.indexOf(anchor) : this.children.length;
-    this.children.splice(index < 0 ? this.children.length : index, 0, child);
-    return child;
-  }
-  replaceChildren(...children) {
-    for (const child of this.children) child.parent = null;
-    this.children = [];
-    this.ownText = '';
-    this.append(...children);
-  }
-  replaceWith(other) {
-    if (!this.parent) return;
-    const parent = this.parent;
-    const index = parent.children.indexOf(this);
-    this.remove();
-    parent.insertBefore(other, parent.children[index] ?? null);
-  }
-  remove() {
-    if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this);
-    this.parent = null;
-  }
-  setAttribute(name, value) { this.attributes[name] = String(value); }
-  addEventListener(name, listener) { this.listeners.set(name, listener); }
-  change() { this.listeners.get('change')?.(); }
-  click() { if (!this.disabled) this.listeners.get('click')?.(); }
-  focus() {}
-  select() {}
-  hasAttribute(name) { return Object.hasOwn(this.attributes, name); }
-  removeAttribute(name) { delete this.attributes[name]; }
-}
-const descendants = node => [node, ...node.children.flatMap(descendants)];
+import { Element, descendants } from '../support/panel-dom.mjs';
 
 globalThis.document = {
   createElement: tag => new Element(tag),
@@ -163,7 +91,7 @@ test('手动槽重扫保留页与展开状态，并按新标题、地址和选�
   nav.children[1].click();
   const jump = nav.children[1];
   jump.value = '999';
-  jump.listeners.get('keydown')({ key: 'Enter', preventDefault() {} });
+  jump.dispatch('keydown', { key: 'Enter', preventDefault() {} });
   assert.notEqual(nav, pager(), '输入越界但当前页不变，也要退出编辑');
   assert.equal(pager().children[1].tagName, 'span');
 
@@ -181,4 +109,18 @@ test('手动槽重扫保留页与展开状态，并按新标题、地址和选�
   tree.setItems(renamed.slice(0, 10));
   assert.equal(pager(), undefined);
   assert.deepEqual(visible(), initial.slice(0, 10).map(item => item.addr));
+});
+
+test('同页两棵树使用独立的折叠目标', () => {
+  const ids = [];
+  for (let i = 0; i < 2; i++) {
+    const tree = createCheckTree();
+    tree.setItems([{ addr: 'ls:key', kind: 'ls', group: 'settings', bytes: 3 }]);
+    const nodes = descendants(tree.el);
+    const targets = nodes.map(node => node.attributes['aria-controls']).filter(Boolean);
+    assert.ok(targets.length);
+    for (const id of targets) assert.ok(nodes.some(node => node.id === id));
+    ids.push(...targets);
+  }
+  assert.equal(new Set(ids).size, ids.length);
 });

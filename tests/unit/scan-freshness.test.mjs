@@ -3,46 +3,8 @@ import test from 'node:test';
 import { load } from '../support/unit.mjs';
 
 
-// 只补本次面板交互需要的 DOM；扫描、会话、词条、警告条与任务锁使用实际模块。
-class Element {
-  constructor(tag = 'div') {
-    this.tagName = tag;
-    this.children = [];
-    this.dataset = {};
-    this.attributes = {};
-    this.listeners = new Map();
-    this.style = {};
-    this.className = '';
-    this.ownText = '';
-    this.classList = { toggle() {}, add() {}, remove() {} };
-  }
-  get isConnected() { return this === document.body || Boolean(this.parent?.isConnected); }
-  get textContent() { return this.ownText + this.children.map(child => child.textContent).join(''); }
-  set textContent(text) { this.replaceChildren(); this.ownText = text; }
-  append(...children) { children.forEach(child => this.appendChild(child)); }
-  appendChild(child) { child.parent = this; this.children.push(child); return child; }
-  replaceChildren(...children) {
-    this.children.forEach(child => { child.parent = null; });
-    this.children = [];
-    this.ownText = '';
-    this.append(...children);
-  }
-  setAttribute(name, value) { this.attributes[name] = value; }
-  addEventListener(name, listener) {
-    const list = this.listeners.get(name) ?? [];
-    list.push(listener);
-    this.listeners.set(name, list);
-  }
-  click() { if (!this.disabled) this.listeners.get('click')?.forEach(listener => listener()); }
-  remove() {
-    if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this);
-    this.parent = null;
-  }
-}
+import { Element, nodes } from '../support/panel-dom.mjs';
 
-function nodes(el, match) {
-  return [...(match(el) ? [el] : []), ...el.children.flatMap(child => nodes(child, match))];
-}
 const note = pane => nodes(pane.el, node => node.className === 'advbk-note-text')[0].textContent;
 const button = (pane, key) => nodes(pane.el, node => node.dataset[key] === '1')[0];
 const warnings = pane => nodes(pane.el, node => node.className === 'advbk-notice advbk-notice-warn');
@@ -347,5 +309,19 @@ test('P2-2 导出会话扫描时效', async t => {
     assert.deepEqual(afterMods.claims.mods, [mod, ...modKeys]);
     assert.deepEqual(afterMods.errors, {});
     probe.retry = null;
+  });
+
+  await t.test('重置后不再加入旧扫描，迟到批次不得覆盖新会话', async () => {
+    let complete;
+    let batches = 0;
+    probe.collect = () => new Promise(resolve => { complete = resolve; });
+    const first = api.scan(true, () => { batches++; });
+    api.resetScan();
+    probe.collect = async () => {};
+    const latest = await api.scan();
+    complete();
+    await first;
+    assert.equal(api.session().scan, latest);
+    assert.equal(batches, 0);
   });
 });

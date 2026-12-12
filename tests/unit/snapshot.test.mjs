@@ -136,22 +136,15 @@ const { createSnapshotPane } = await load('ui/panel/snapshots.ts', 'snapshot-pan
     },
   }],
 });
-class PaneElement {
-  children = [];
-  dataset = {};
-  handlers = {};
-  classList = { add() {} };
-  append(...nodes) { for (const node of nodes) this.appendChild(node); }
-  appendChild(node) { this.children.push(node); node.parent = this; return node; }
-  get nextSibling() { return this.parent?.children[this.parent.children.indexOf(this) + 1]; }
-  remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); }
+import { Element, descendants } from '../support/panel-dom.mjs';
+class PaneElement extends Element {
   querySelectorAll() { return []; }
-  addEventListener(name, fn) { this.handlers[name] = fn; }
 }
 globalThis.document = { querySelector: () => null, createElement: () => new PaneElement() };
 globalThis.snapshotRows = [];
 const pane = createSnapshotPane({ gate: { current: () => null, subscribe() {}, take: () => () => {} }, restore() {}, changed() {} });
-const descendants = node => [node, ...node.children.flatMap(descendants)];
+document.body = new PaneElement('body');
+document.body.appendChild(pane.el);
 const autoSection = descendants(pane.el).find(node => node.dataset.category === 'auto');
 eq('初始自动槽位数遵循 core 常量', autoSection.children.length - 1, AUTO_KEEP);
 pane.reload();
@@ -166,9 +159,18 @@ globalThis.snapshotRows = [{ ...snapshotRows[0], id: 99, kind: 'manual', label: 
 pane.reload();
 await new Promise(setImmediate);
 const deleteButton = descendants(pane.el).find(node => node.dataset.advbkSnapshotAction === 'delete');
-deleteButton.handlers.click();
+deleteButton.click();
 await new Promise(setImmediate);
 check('删除快照正文独立转义用户名称', snapshotDialog.body.includes('&lt;img') && !snapshotDialog.body.includes(hostileLabel));
+let resolveOld;
+globalThis.snapshotRows = new Promise(resolve => { resolveOld = resolve; });
+pane.reload();
+globalThis.snapshotRows = [];
+pane.reload();
+await new Promise(setImmediate);
+resolveOld([{ id: 123, kind: 'manual', label: 'stale', createdAt: '2026-01-01', entries: 0, bytes: 0 }]);
+await new Promise(setImmediate);
+check('旧刷新不能复活已删除的快照', !pane.el.textContent.includes('stale'));
 delete globalThis.snapshotRows;
 delete globalThis.snapshotDialog;
 delete globalThis.document;

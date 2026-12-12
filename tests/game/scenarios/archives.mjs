@@ -6,7 +6,7 @@ import { crc32, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import { unzipSync } from 'fflate';
 import { listEntries, readEntry } from '../../support/zip-info.mjs';
 import { MOD_LAYOUT, RESTORE_HELPERS } from '../regression-fixtures.mjs';
-import { diffLines, fullSelection, loaderAtLeast, reloadPage, rescan, runImport, sleep } from '../regression-helpers.mjs';
+import { diffLines, fullSelection, loaderAtLeast, reloadPage, rescan, runImport, afterLayout } from '../regression-helpers.mjs';
 
 export function createArchivesScenarios({ check, skip, UPLOAD_DIR, SHOT, makeTemp, VERSION, SELF_STORE_KEY, modScript }) {
   const bsdtar = process.env.AB_BSDTAR
@@ -220,9 +220,9 @@ export function createArchivesScenarios({ check, skip, UPLOAD_DIR, SHOT, makeTem
   })()`);
     if (SHOT) {
       await cdp.evaluate(`document.querySelector('[data-advbk-subtab="export"]').click(); true`);
-      await sleep(400);
+      await afterLayout(cdp);
       await cdp.evaluate(`document.querySelector('[data-advbk-view="collapse"]')?.click(); true`);
-      await sleep(300);
+      await afterLayout(cdp);
       const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
       await writeFile(path.join(UPLOAD_DIR, 'export-options.png'), Buffer.from(shot.data, 'base64'));
     }
@@ -513,7 +513,7 @@ export function createArchivesScenarios({ check, skip, UPLOAD_DIR, SHOT, makeTem
       pane.querySelector('.advbk-row[data-addr="' + target + '"]')?.scrollIntoView({ block: 'center' });
       return true;
     })()`);
-      await sleep(400);
+      await afterLayout(cdp);
       const mods = await cdp.send('Page.captureScreenshot', { format: 'png' });
       await writeFile(path.join(UPLOAD_DIR, 'restore-rows.png'), Buffer.from(mods.data, 'base64'));
       await cdp.evaluate(`(() => {
@@ -521,7 +521,7 @@ export function createArchivesScenarios({ check, skip, UPLOAD_DIR, SHOT, makeTem
       pane.querySelector('.advbk-row[data-addr="save:idb/0"]')?.scrollIntoView({ block: 'center' });
       return true;
     })()`);
-      await sleep(300);
+      await afterLayout(cdp);
       const saves = await cdp.send('Page.captureScreenshot', { format: 'png' });
       await writeFile(path.join(UPLOAD_DIR, 'restore-saves.png'), Buffer.from(saves.data, 'base64'));
     }
