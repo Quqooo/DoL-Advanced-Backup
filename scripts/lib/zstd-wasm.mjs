@@ -1,9 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { deflateSync } from 'fflate';
 
-const root = path.resolve(import.meta.dirname, '..', '..');
-const WASM = path.join(root, 'node_modules/@bokuweb/zstd-wasm/dist/web/zstd.wasm');
+const WASM = new URL('../web/zstd.wasm', import.meta.resolve('@bokuweb/zstd-wasm'));
 
 export const zstdWasmPlugin = {
   name: 'zstd-wasm',
