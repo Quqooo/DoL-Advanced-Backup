@@ -9,7 +9,7 @@ eq('模组名与正本区分开', boot.name, 'AdvancedBackupRestore');
 eq('版本跟随构建', boot.version, '1.2.3');
 eq('恢复脚本走 inject_early', boot.scriptFileList_inject_early, ['advanced-backup.js']);
 // 以 readme 开头的文件会被当作模组的说明文件，必须在 additionFile 里登记
-eq('说明文件登记在 additionFile', boot.additionFile, ['readme.txt']);
+eq('说明文件登记在 additionFile', boot.additionFile, ['README.txt']);
 eq('没有普通脚本', boot.scriptFileList, []);
 check(
   'ModLoader 要求的四个列表都在',

@@ -212,6 +212,7 @@ export async function packTo(
     const encoder = new TextEncoder();
     // 只写这次所选模组数据需要的映射，供包预览使用。
     const mappingEntries = mappingEntriesOf(selected);
+    const readme = { name: 'README.txt', bytes: encoder.encode(readmeText(manifest, Boolean(native?.entries.length))) };
     const head: PendingItem[] = [
       { name: 'manifest.json', bytes: encoder.encode(stringifyJson(manifest, null, 2)), deflate: true },
       ...(mappingEntries.length > 0
@@ -221,7 +222,7 @@ export async function packTo(
             deflate: true,
           }]
         : []),
-      { name: 'README.txt', bytes: encoder.encode(readmeText(manifest, Boolean(native?.entries.length))), deflate: true },
+      { ...readme, deflate: true },
     ];
     // 恢复包的两个文件排在分区前面：手点开包时第一眼就能看到它还能当模组用
     if (script) {
@@ -353,6 +354,7 @@ export async function packTo(
         output,
         [
           ...selfFiles(script!, meta.mod),
+          readme,
           {
             name: SELF_PACK_INNER,
             length: total,

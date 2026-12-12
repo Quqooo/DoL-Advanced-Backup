@@ -3,6 +3,7 @@ import { messageError } from '../core/error';
 import {
   ARR,
   BIGINT,
+  validBigInt,
   BLOB,
   BOXED,
   BOXED_TYPES,
@@ -95,7 +96,16 @@ function makeViewV1(name: string, bytes: Uint8Array): unknown {
 /* ------------------------------------------------------------------ */
 
 function createV1(resolve: BlobResolver): Decoder {
+  let nodes = 0;
+  let depth = 0;
   function decode(value: unknown): unknown {
+    if (!depth) nodes = 0;
+    if (++nodes > MAX_NODES) throw messageError('valueNodeLimit', '');
+    if (depth > MAX_DEPTH) throw messageError('valueDepthExceeded', '');
+    depth++;
+    try { return visit(value); } finally { depth--; }
+  }
+  function visit(value: unknown): unknown {
     if (value === null) return null;
     if (typeof value !== 'object') return value;
     if (Array.isArray(value)) return value.map(item => decode(item));
@@ -117,7 +127,11 @@ function createV1(resolve: BlobResolver): Decoder {
         default: return Number.NaN;
       }
     }
-    if (typeof record[BIGINT] === 'string') return BigInt(record[BIGINT] as string);
+    if (hasOwn(record, BIGINT)) {
+      const text = record[BIGINT];
+      if (!validBigInt(text)) throw messageError('blobInvalid');
+      return BigInt(text);
+    }
     if (Array.isArray(record[MAP])) {
       const entries = (record[MAP] as unknown[]).map(pair => {
         const tuple = Array.isArray(pair) ? pair : [];
@@ -128,12 +142,13 @@ function createV1(resolve: BlobResolver): Decoder {
     if (Array.isArray(record[SET])) return new Set((record[SET] as unknown[]).map(item => decode(item)));
     if (typeof record[RE] === 'object' && record[RE] !== null) {
       const spec = record[RE] as Record<string, unknown>;
-      const source = typeof spec.source === 'string' ? spec.source : '';
+      if (typeof spec.source !== 'string' || (spec.flags !== undefined && typeof spec.flags !== 'string')) throw messageError('blobInvalid');
+      const source = spec.source;
       const flags = typeof spec.flags === 'string' ? spec.flags : '';
       try {
         return new RegExp(source, flags);
       } catch {
-        return new RegExp(source);
+        throw messageError('blobInvalid');
       }
     }
     if (hasOwn(record, BLOB) && typeof record[BLOB] !== 'string') throw messageError('blobInvalid');
@@ -158,7 +173,9 @@ function createV1(resolve: BlobResolver): Decoder {
         const spec = record[IMAGE] as Record<string, unknown>;
         const width = typeof spec.width === 'number' ? spec.width : 0;
         const height = typeof spec.height === 'number' ? spec.height : 0;
-        if (isImageDataConstructor() && width > 0 && height > 0) {
+        if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0
+          || width * height * 4 !== bytes.length) throw messageError('blobInvalid');
+        if (isImageDataConstructor()) {
           return new ImageData(new Uint8ClampedArray(ownBuffer(bytes)), width, height);
         }
         return { width, height, data: new Uint8ClampedArray(ownBuffer(bytes)) };
@@ -609,7 +626,7 @@ function createV2(resolve: BlobResolver): Decoder {
       allowOnly(record, [BIGINT], path);
       if (id !== undefined) return shape(path);
       const text = record[BIGINT];
-      if (typeof text !== 'string' || !/^-?\d+$/.test(text)) return shape(path);
+      if (!validBigInt(text)) return shape(path);
       return BigInt(text);
     }
 

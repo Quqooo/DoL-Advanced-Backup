@@ -114,3 +114,8 @@ eq('前导空白被跳过', paddedBytes[jsonRange(paddedBytes).start], 0x7b);
 eq('尾部空白被跳过', decoder.decode(paddedBytes.subarray(jsonRange(paddedBytes).start, jsonRange(paddedBytes).end)), '{"a":1}');
 
 check('区间都是左闭右开', textOf(bytesOf(pretty), findKeyRange(bytesOf(pretty), rangeOf(pretty), 'version')) === '1');
+
+const rawSpaced = bytesOf('  {"\\u0064bs":[1],"库":2}');
+for (const key of ['dbs', '库']) {
+  check('空白和转义键 ' + key, !!findKeyRange(rawSpaced, { start: 0, end: rawSpaced.length }, key));
+}

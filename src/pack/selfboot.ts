@@ -29,7 +29,7 @@ export function bootJson(version: string): string {
       tweeFileList: [],
       imgFileList: [],
       // 以 readme 开头的文件会被当作这个模组的说明文件（大小写不敏感）
-      additionFile: ['readme.txt'],
+      additionFile: ['README.txt'],
       addonPlugin: [],
       dependenceInfo: [{ modName: 'ModLoader', version: '>=2.1.0' }],
     },

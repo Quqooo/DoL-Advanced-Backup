@@ -5,6 +5,7 @@ import {
   ARR,
   assertEncodedBudget,
   BIGINT,
+  validBigInt,
   BLOB,
   BOXED,
   BUFFER,
@@ -236,7 +237,11 @@ function encodeNode(value: unknown, blobs: BlobTable, ctx: Context, path: string
   }
   if (typeof value === 'number') return encodeNumber(value);
   if (typeof value === 'boolean') return value;
-  if (typeof value === 'bigint') return { [BIGINT]: value.toString() };
+  if (typeof value === 'bigint') {
+    const text = value.toString();
+    if (!validBigInt(text)) throw messageError('valueNodeLimit', path);
+    return { [BIGINT]: text };
+  }
   if (typeof value !== 'object') return unsupported(typeof value === 'function' ? 'Function' : 'Symbol', path);
 
   if (depth > MAX_DEPTH) throw messageError('valueDepthExceeded', path);
@@ -486,25 +491,26 @@ export function collectBlobRefs(value: unknown, into: Set<string>, path = ''): v
 /** 条目被整体放弃后，按存活 range 回收打包图片；必须在分区序列化前调用 */
 export function compactPackedRefs(value: unknown, blobs: BlobTable): void {
   const live = new Set<PackedRange>();
-  const visit = (node: unknown): void => {
+  const stack = [value];
+  while (stack.length) {
+    const node = stack.pop();
     if (Array.isArray(node)) {
-      for (const item of node) visit(item);
-      return;
+      for (const item of node) stack.push(item);
+      continue;
     }
-    if (!isRecord(node)) return;
+    if (!isRecord(node)) continue;
     if (isRecord(node[OBJ])) {
-      for (const item of Object.values(node[OBJ] as Record<string, unknown>)) visit(item);
-      return;
+      for (const item of Object.values(node[OBJ] as Record<string, unknown>)) stack.push(item);
+      continue;
     }
     if (typeof node[BLOB] === 'string' && Array.isArray(node[RANGE])) {
       const range = node[RANGE];
       if (range.length === 2 && range.every(part => typeof part === 'number')) live.add(range as PackedRange);
     }
     for (const [key, item] of Object.entries(node)) {
-      if (key !== BLOB && key !== RANGE) visit(item);
+      if (key !== BLOB && key !== RANGE) stack.push(item);
     }
-  };
-  visit(value);
+  }
   blobs.retainPacked(live);
 }
 

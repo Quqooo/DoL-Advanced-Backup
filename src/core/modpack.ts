@@ -85,7 +85,7 @@ interface BsonRead {
  * 越界一律抛错——调用方（`readModPackLayout` / `readModPackMeta` / `readModPackLayoutFrom`）
  * 把它当作「不是本格式」并返回 null。
  */
-function readBsonValue(bytes: Uint8Array, view: DataView, type: number, at: number, limit: number): BsonRead {
+function readBsonValue(bytes: Uint8Array, view: DataView, type: number, at: number, limit: number, depth: number): BsonRead {
   /** 读固定长度的值：起点与终点都必须落在本文档内 */
   const fixed = (size: number, value: (at: number) => unknown): BsonRead => {
     if (at < 0 || at + size > limit) throw new Error('BSON 值越过文档结尾');
@@ -105,9 +105,9 @@ function readBsonValue(bytes: Uint8Array, view: DataView, type: number, at: numb
       };
     }
     case 0x03:
-      return readBsonDocument(bytes, view, at, limit);
+      return readBsonDocument(bytes, view, at, limit, depth + 1);
     case 0x04: {
-      const doc = readBsonDocument(bytes, view, at, limit);
+      const doc = readBsonDocument(bytes, view, at, limit, depth + 1);
       const list = doc.value as Record<string, unknown>;
       return { value: Object.keys(list).map(key => list[key]), next: doc.next };
     }
@@ -149,7 +149,8 @@ function readBsonValue(bytes: Uint8Array, view: DataView, type: number, at: numb
  *
  * 这不是防御性冗余：容器字节来自用户导入的模组文件，解析发生在导入路径上。
  */
-function readBsonDocument(bytes: Uint8Array, view: DataView, start: number, limit: number): BsonRead {
+function readBsonDocument(bytes: Uint8Array, view: DataView, start: number, limit: number, depth = 0): BsonRead {
+  if (depth > 128) throw new Error('BSON 嵌套过深');
   if (start < 0 || start + 4 > limit) throw new Error('BSON 文档起始位置越界');
   const size = view.getInt32(start, true);
   if (size < MIN_DOC) throw new Error('BSON 文档长度过小');
@@ -162,7 +163,7 @@ function readBsonDocument(bytes: Uint8Array, view: DataView, start: number, limi
     const type = bytes[at];
     const key = readCString(bytes, at + 1, stop);
     if (key.next > stop) throw new Error('BSON 键越过文档结尾');
-    const item = readBsonValue(bytes, view, type, key.next, stop);
+    const item = readBsonValue(bytes, view, type, key.next, stop, depth);
     // 必须前进：`next <= at` 时父循环会原地打转（子文档长度可以指回前面）
     if (item.next <= at) throw new Error('BSON 元素未前进');
     if (item.next > stop) throw new Error('BSON 元素越过文档结尾');
@@ -191,7 +192,8 @@ function recordOf(value: unknown): Record<string, number> | null {
 function bootJsonOf(bytes: Uint8Array, meta: Record<string, unknown>, dataStart: number): Record<string, unknown> | undefined {
   const blockSize = typeof meta.blockSize === 'number' && meta.blockSize > 0 ? meta.blockSize : BLOCK;
   const file = recordOf(meta.bootJsonFile);
-  if (!file) return undefined;
+  if (!file || !Number.isSafeInteger(file.b) || file.b < 0 || !Number.isSafeInteger(file.l)
+    || file.l > 2 * 1024 * 1024 || !Number.isSafeInteger(blockSize) || !Number.isSafeInteger(dataStart)) return undefined;
   const from = dataStart + file.b * blockSize;
   const to = from + file.l;
   if (from < 0 || to > bytes.length || file.l <= 0) return undefined;
@@ -308,18 +310,18 @@ const MAGIC_B64 = 'SmVyZW1pZU1vZExvYWRlcg';
 
 /** 路径列表 → 嵌套文件树（叶子上 `_f_` 标记），与 ModLoader 写端同构 */
 function fileTreeOf(paths: readonly string[]): BsonDoc {
-  const root: BsonDoc = {};
+  const root: BsonDoc = Object.create(null);
   for (const path of paths) {
     let node = root;
     const parts = path.split('/');
     for (const part of parts.slice(0, -1)) {
       const next = node[part];
       if (!next || typeof next !== 'object' || Array.isArray(next) || next === null) {
-        node[part] = {} as BsonDoc;
+        node[part] = Object.create(null);
       }
       node = node[part] as BsonDoc;
     }
-    node[parts[parts.length - 1]] = { _f_: true };
+    node[parts[parts.length - 1]] = Object.assign(Object.create(null), { _f_: true });
   }
   return root;
 }
@@ -373,7 +375,7 @@ export async function writeModPackTo(
   const padTo = (length: number): number => blocksOf(length) * BLOCK;
 
   let index = 0;
-  const fileMeta: BsonDoc = {};
+  const fileMeta: BsonDoc = Object.create(null);
   for (const file of streams) {
     const blocks = blocksOf(file.length);
     fileMeta[file.name] = { b: index, e: index + blocks - 1, l: file.length };

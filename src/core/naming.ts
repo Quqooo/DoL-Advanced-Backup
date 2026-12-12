@@ -4,7 +4,8 @@ const MAX_BASE = 80;
 /** 非法字符、控制字符换下划线；去掉 Windows 不接受的行尾点与空格 */
 export function sanitizeName(input: string): string {
   const cleaned = input.replace(ILLEGAL, '_').trim().replace(/[. ]+$/g, '');
-  const sliced = [...cleaned].slice(0, MAX_BASE).join('');
+  const sliced = [...cleaned].slice(0, MAX_BASE).join('').replace(/[. ]+$/g, '');
+  if (/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(sliced)) return '_' + [...sliced].slice(0, MAX_BASE - 1).join('').replace(/[. ]+$/g, '');
   return sliced || 'unknown';
 }
 

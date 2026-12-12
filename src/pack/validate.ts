@@ -2,6 +2,7 @@ import { messageError } from '../core/error';
 import {
   ARR,
   BIGINT,
+  validBigInt,
   BLOB,
   BOXED,
   BOXED_TYPES,
@@ -348,7 +349,7 @@ export function validateEncoded(value: unknown, resolve: BlobResolver, basePath 
       }
       case BIGINT:
         expectKeys(record, [BIGINT], path);
-        if (typeof record[BIGINT] !== 'string' || !/^-?\d+$/.test(record[BIGINT] as string)) return shape(path);
+        if (!validBigInt(record[BIGINT])) return shape(path);
         return { type: 'bigint' };
       case UNDEF:
         expectKeys(record, [UNDEF], path);

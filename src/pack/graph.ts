@@ -360,7 +360,9 @@ export function countRefs(root: unknown, basePath = ''): WeakMap<object, number>
       }
       case 'object': {
         for (const key of Object.keys(object)) {
-          child((object as Record<string, unknown>)[key], childPath(path, key), depth);
+          const property = Object.getOwnPropertyDescriptor(object, key);
+          if (!property || !hasOwn(property, 'value')) return unsupported('Object accessor', childPath(path, key));
+          child(property.value, childPath(path, key), depth);
         }
         return;
       }
@@ -408,4 +410,9 @@ export function fieldOfEncoded(value: unknown, key: string): unknown {
     return isRecord(inner) && hasOwn(inner, key) ? inner[key] : undefined;
   }
   return hasOwn(value, key) ? value[key] : undefined;
+}
+
+/** 限制十进制转换开销，导出和恢复使用同一边界。 */
+export function validBigInt(text: unknown): text is string {
+  return typeof text === 'string' && text.length <= 100_000 && /^-?\d+$/.test(text);
 }

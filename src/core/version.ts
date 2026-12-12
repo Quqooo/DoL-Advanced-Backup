@@ -55,13 +55,13 @@ export function modVersionParts(
   packed: string | undefined,
   installed?: { version?: string } | null,
 ): VersionPart[] {
-  const next = (packed ?? '').trim();
+  const next = (packed ?? '').trim().replace(/^v(?=\d)/i, '');
   const nextText = next ? `v${next}` : '';
 
   if (installed === undefined) return nextText ? [{ text: nextText }] : [];
   if (installed === null) return nextText ? [{ text: nextText, tone: 'up' }] : [];
 
-  const current = (installed.version ?? '').trim();
+  const current = (installed.version ?? '').trim().replace(/^v(?=\d)/i, '');
   const currentText = current ? `v${current}` : '';
   // 两边都没有版本号：不显示这一段
   if (!currentText && !nextText) return [];

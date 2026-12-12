@@ -10,6 +10,8 @@
  * 所有偏移都是**字节**偏移，区间一律左闭右开。
  */
 
+import { parseJson } from './json';
+
 export interface JsonRange {
   start: number;
   end: number;
@@ -91,13 +93,15 @@ function scanValue(bytes: Uint8Array, at: number, end: number): number {
 
 /** 键名比对：纯 ASCII 直接逐字节比，含转义才解码 */
 function keyEquals(bytes: Uint8Array, start: number, end: number, key: string): boolean {
-  if (end - start !== key.length) return false;
-  for (let index = 0; index < key.length; index++) {
+  for (let index = 0; start + index < end; index++) {
     const byte = bytes[start + index];
-    if (byte === BACKSLASH) return decoder.decode(bytes.subarray(start, end)) === key;
+    if (byte === BACKSLASH || byte >= 128) {
+      try { return parseJson(decoder.decode(bytes.subarray(start - 1, end + 1))) === key; }
+      catch { return false; }
+    }
     if (byte !== key.charCodeAt(index)) return false;
   }
-  return true;
+  return end - start === key.length;
 }
 
 /** 整段 JSON 的范围：跳过前导空白，结尾取最后一个非空白字节之后 */
@@ -114,8 +118,9 @@ export function jsonRange(bytes: Uint8Array): JsonRange {
  * 找不到或结构坏了返回 null——调用方据此退回整段解析。
  */
 export function findKeyRange(bytes: Uint8Array, range: JsonRange, key: string): JsonRange | null {
-  if (bytes[skipSpace(bytes, range.start, range.end)] !== LBRACE) return null;
-  let at = skipSpace(bytes, range.start + 1, range.end);
+  const open = skipSpace(bytes, range.start, range.end);
+  if (bytes[open] !== LBRACE) return null;
+  let at = skipSpace(bytes, open + 1, range.end);
   while (at < range.end && bytes[at] !== RBRACE) {
     if (bytes[at] !== QUOTE) return null;
     const keyEnd = scanString(bytes, at, range.end);
@@ -139,8 +144,9 @@ export function findKeyRange(bytes: Uint8Array, range: JsonRange, key: string): 
  * 起点拿到之后交给 `splitElements`，一趟就能分出每个元素。
  */
 export function findValueStart(bytes: Uint8Array, range: JsonRange, key: string): number | null {
-  if (bytes[skipSpace(bytes, range.start, range.end)] !== LBRACE) return null;
-  let at = skipSpace(bytes, range.start + 1, range.end);
+  const open = skipSpace(bytes, range.start, range.end);
+  if (bytes[open] !== LBRACE) return null;
+  let at = skipSpace(bytes, open + 1, range.end);
   while (at < range.end && bytes[at] !== RBRACE) {
     if (bytes[at] !== QUOTE) return null;
     const keyEnd = scanString(bytes, at, range.end);

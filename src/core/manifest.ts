@@ -187,7 +187,7 @@ function isFiniteNumber(value: unknown): value is number {
 }
 
 function isCount(value: unknown): value is number {
-  return isFiniteNumber(value) && value >= 0;
+  return isFiniteNumber(value) && Number.isSafeInteger(value) && value >= 0;
 }
 
 /** 恢复勾选与镜像差集使用同一个地址拼法，避免同一存储键同时进入写入与删除名单。 */
@@ -268,13 +268,13 @@ export function parseManifest(raw: unknown): ParseResult {
     if (format >= 3 && section.id === 'idb' && typeof section.db !== 'string') return { ok: false, error: 'shape' };
   }
   for (const item of raw.mods.items) {
-    if (!isRecord(item) || typeof item.file !== 'string' || typeof item.sha256 !== 'string') {
+    if (!isRecord(item) || typeof item.name !== 'string' || typeof item.file !== 'string' || typeof item.sha256 !== 'string') {
       return { ok: false, error: 'shape' };
     }
     if (!isCount(item.bytes) || !isCrc32(item.crc32)) return { ok: false, error: 'shape' };
   }
   for (const blob of raw.blobs) {
-    if (!isRecord(blob) || typeof blob.sha256 !== 'string' || typeof blob.file !== 'string') {
+    if (!isRecord(blob) || !isCount(blob.bytes) || typeof blob.sha256 !== 'string' || typeof blob.file !== 'string') {
       return { ok: false, error: 'shape' };
     }
     if (blob.crc32 !== undefined && !isCrc32(blob.crc32)) return { ok: false, error: 'shape' };

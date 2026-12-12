@@ -55,6 +55,7 @@ class Writer {
   }
 
   cstring(text: string): void {
+    if (text.includes('\0')) throw new Error('BSON 键不能含 NUL');
     this.raw(encoder.encode(text));
     this.byte(0);
   }
@@ -86,7 +87,7 @@ function typeOf(value: BsonValue): number {
   return 0x03;
 }
 
-function writeValue(writer: Writer, type: number, value: BsonValue): void {
+function writeValue(writer: Writer, type: number, value: BsonValue, depth: number): void {
   switch (type) {
     case 0x01:
       writer.float64(value as number);
@@ -99,7 +100,7 @@ function writeValue(writer: Writer, type: number, value: BsonValue): void {
       return;
     }
     case 0x03:
-      writeDocument(writer, value as BsonDoc);
+      writeDocument(writer, value as BsonDoc, depth + 1);
       return;
     case 0x08:
       writer.byte((value as boolean) ? 1 : 0);
@@ -114,14 +115,15 @@ function writeValue(writer: Writer, type: number, value: BsonValue): void {
   }
 }
 
-function writeDocument(writer: Writer, doc: BsonDoc): void {
+function writeDocument(writer: Writer, doc: BsonDoc, depth = 0): void {
+  if (depth > 128) throw new Error('BSON 嵌套过深');
   const start = writer.size;
   writer.int32(0);
   for (const [key, value] of Object.entries(doc)) {
     const type = typeOf(value);
     writer.byte(type);
     writer.cstring(key);
-    writeValue(writer, type, value);
+    writeValue(writer, type, value, depth);
   }
   writer.byte(0);
   writer.patchInt32(start, writer.size - start);

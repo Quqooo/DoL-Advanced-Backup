@@ -194,7 +194,7 @@ export function createJsonWriter(sink: JsonSink, chunkSize = DEFAULT_CHUNK): Jso
     for (const key of Object.keys(record)) {
       const item = record[key];
       // 与 JSON.stringify 一致：对象里值为 undefined 的键整条丢掉
-      if (item === undefined) continue;
+      if (item === undefined || typeof item === 'function' || typeof item === 'symbol') continue;
       if (!first) ascii(',');
       first = false;
       string(key);
