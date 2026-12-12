@@ -44,6 +44,10 @@ const CARD_STYLE =
 function overlayShell(): HTMLElement {
   const overlay = el('div', OVERLAY_STYLE);
   overlay.dataset.advbkBoot = '1';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', tBoot().restorePackTitle);
+  overlay.tabIndex = -1;
   return overlay;
 }
 
@@ -108,6 +112,7 @@ function openFailure(message: string): void {
   card.appendChild(close);
   overlay.appendChild(card);
   document.body.appendChild(overlay);
+  overlay.focus?.();
 }
 
 function openDialog(pack: RestorePack): void {
@@ -266,4 +271,5 @@ function openDialog(pack: RestorePack): void {
   card.append(actions, status);
   overlay.appendChild(card);
   document.body.appendChild(overlay);
+  overlay.focus?.();
 }

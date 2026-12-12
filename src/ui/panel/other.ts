@@ -99,12 +99,12 @@ export function createOtherPane(deps: OtherPaneDeps): { el: HTMLElement } {
     const before = lang;
     lang = next;
     patchPrefs({ lang: next });
+    setLangPref(next);
     if (resolveLang(next) === resolveLang(before)) {
       syncLang();
       return;
     }
     // 先换运行时语言，再重建：新的那棵树才会用新词条
-    setLangPref(next);
     rebuildPanel();
   }
 

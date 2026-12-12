@@ -18,7 +18,7 @@ const { askSkipUnsupported } = await load('app/unsupported-choice.ts', 'html-uns
 const handlers = new Map();
 let markup = '';
 class ElementStub {
-  constructor(answer) { this.dataset = { advbkAnswer: answer }; }
+  constructor(answer) { this.dataset = { advbkAnswer: answer, advbkDialog: markup.match(/data-advbk-dialog="(\d+)"/)?.[1] }; }
   closest() { return this; }
 }
 globalThis.HTMLElement = ElementStub;
@@ -63,6 +63,19 @@ answer('skip');
 eq('导出跳过选择仍生效', await pending, true);
 eq('不相关错误不打开询问', await askSkipUnsupported(new Error('普通错误')), false);
 eq('对话框结束后清理监听', handlers.size, 0);
+document.querySelector = () => ({ value: '  ', focus() {} });
+const earlier = confirmDialog({ body: hostile, okLabel: 'ok', cancelLabel: 'cancel' });
+check('调用方标签不能注入按钮或图片', !markup.includes('<img'));
+const stale = new ElementStub('ok');
+pending = promptDialog({ body: '', okLabel: 'ok', cancelLabel: 'cancel' });
+eq('新弹窗取消上一份确认', await earlier, false);
+handlers.get('click')({ target: stale });
+check('旧弹窗点击不结算新弹窗', handlers.has('click'));
+answer('ok');
+eq('清空名称与取消不同', await pending, '');
+window.Dialog.open = () => { throw new Error('setup failed'); };
+await confirmDialog({ body: '', okLabel: 'ok', cancelLabel: 'cancel' }).catch(() => {});
+eq('打开失败也移除监听', handlers.size, 0);
 delete globalThis.window;
 delete globalThis.document;
 delete globalThis.HTMLElement;

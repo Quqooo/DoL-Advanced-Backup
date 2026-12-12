@@ -202,12 +202,18 @@ export function createSnapshotsScenarios({ check, UPLOAD_DIR, SHOT }) {
     document.querySelector('[data-advbk-answer="ok"]').click();
     return true;
   })()`);
-    await sleep(600);
+    await cdp.waitFor(`document.querySelector('[data-advbk-pane="snapshots"] .advbk-row[data-snapshot="${manualId}"] .advbk-row-label')?.textContent === 'probe-renamed'`, 20000);
     const renamed = await cdp.evaluate(`(() => {
     const row = document.querySelector('[data-advbk-pane="snapshots"] .advbk-row[data-snapshot="${manualId}"]');
     return row?.querySelector('.advbk-row-label')?.textContent ?? '';
   })()`);
     check('面板改名快照', prompted && renamed === 'probe-renamed', renamed);
+
+    await cdp.evaluate(`document.querySelector('[data-advbk-pane="snapshots"] .advbk-row[data-snapshot="${manualId}"] [data-advbk-snapshot-action="rename"]').click(); true`);
+    await cdp.waitFor(`document.querySelector('[data-advbk-input]')?.value === 'probe-renamed'`, 20000);
+    await cdp.evaluate(`document.querySelector('[data-advbk-input]').value = '  '; document.querySelector('[data-advbk-answer="ok"]').click(); true`);
+    const cleared = await cdp.waitFor(`document.querySelector('[data-advbk-pane="snapshots"] .advbk-row[data-snapshot="${manualId}"] [data-advbk-snapshot-action="restore"]:not([disabled])') && document.querySelector('[data-advbk-pane="snapshots"] .advbk-row[data-snapshot="${manualId}"] .advbk-row-label')?.textContent !== 'probe-renamed'`, 20000);
+    check('清空快照名称后恢复默认名称', Boolean(cleared), String(cleared));
 
     // 从快照页点「恢复」：切到恢复页时模式应预选干净（回到那一刻的意图），
     // 但这只是这一次的默认值，偏好不能被改写——否则下次导入普通 zip 也默认删数据
@@ -228,7 +234,7 @@ export function createSnapshotsScenarios({ check, UPLOAD_DIR, SHOT }) {
     );
     // 回到快照页继续后面的用例：读取快照会在下一次换来源时被代次守卫作废
     await cdp.evaluate(`document.querySelector('[data-advbk-subtab="snapshots"]').click(); true`);
-    await sleep(300);
+    await cdp.waitFor(`document.querySelector('[data-advbk-pane="snapshots"] .advbk-row[data-snapshot="${manualId}"] [data-advbk-snapshot-action="delete"]:not([disabled])')`, 20000);
 
     await cdp.evaluate(`document.querySelector('[data-advbk-pane="snapshots"] .advbk-row[data-snapshot="${manualId}"] [data-advbk-snapshot-action="delete"]').click(); true`);
     const asked = await cdp.waitFor(`document.querySelector('[data-advbk-answer="ok"]')`, 20000);
@@ -241,7 +247,7 @@ export function createSnapshotsScenarios({ check, UPLOAD_DIR, SHOT }) {
     );
     check('确认框开着时行内按钮全禁用', lockedRows === true, String(lockedRows));
     await cdp.evaluate(`document.querySelector('[data-advbk-answer="ok"]').click(); true`);
-    await sleep(600);
+    await cdp.waitFor(`!document.querySelector('[data-advbk-pane="snapshots"] .advbk-row[data-snapshot="${manualId}"]')`, 20000);
     const left = await cdp.evaluate(`window.AdvancedBackup.snapshots.list()`);
     check('面板删除快照', asked && !left.some(row => row.id === manualId), `${left.length} 份`);
 

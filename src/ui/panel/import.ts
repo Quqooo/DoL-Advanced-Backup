@@ -66,6 +66,7 @@ export function createImportPane(deps: ImportPaneDeps): ImportPane {
   picker.dataset.advbkFile = '1';
   const snapshotSelect = document.createElement('select');
   snapshotSelect.dataset.advbkSnapshotSource = '1';
+  snapshotSelect.setAttribute('aria-label', t().sourceSnapshot);
   sourceRow.append(pickFile, snapshotSelect);
 
   const summary = dom('p', 'advbk-note', '');

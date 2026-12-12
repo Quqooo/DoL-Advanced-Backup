@@ -83,6 +83,7 @@ export function renderPanel(): HTMLElement {
     button.id = `advbk-tab-${item.key}`;
     button.dataset.advbkSubtab = item.key;
     button.setAttribute('role', 'tab');
+    button.setAttribute('aria-controls', 'advbk-pane-' + item.key);
     button.addEventListener('click', () => select(item.key));
     button.addEventListener('keydown', event => {
       const current = panes.findIndex(pane => pane.key === item.key);
@@ -108,6 +109,7 @@ export function renderPanel(): HTMLElement {
     for (const item of panes) {
       const shown = item.key === name;
       item.pane.hidden = !shown;
+      wrappers[panes.indexOf(item)].hidden = !shown;
       const button = buttons.get(item.key);
       if (!button) continue;
       button.classList.toggle('active', shown);
@@ -130,6 +132,7 @@ export function renderPanel(): HTMLElement {
   const wrappers = panes.map(item => {
     const wrapper = dom('div', 'advbk-pane');
     wrapper.dataset.advbkPane = item.key;
+    wrapper.id = 'advbk-pane-' + item.key;
     wrapper.setAttribute('role', 'tabpanel');
     wrapper.setAttribute('aria-labelledby', `advbk-tab-${item.key}`);
     wrapper.appendChild(item.pane);

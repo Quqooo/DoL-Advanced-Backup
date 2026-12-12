@@ -100,6 +100,8 @@ type TreeEl = LeafEl | GroupEl;
 
 const keyOf = (node: Node): string => (node.kind === 'leaf' ? `l:${node.item.addr}` : `g:${node.id}`);
 
+let anchorSeq = 0;
+
 export function createCheckTree(options: CheckTreeOptions = {}): CheckTree {
   const lockOf = (item: Item): string => {
     const reason = options.locked?.(item);
@@ -178,7 +180,6 @@ export function createCheckTree(options: CheckTreeOptions = {}): CheckTree {
   /** 已经请去补量的地址：展开、勾选、全选可能同时命中同一条，只该量一次 */
   const requested = new Set<string>();
   /** 折叠面板的锚点 ID：不能拿分组名拼，中文过滤成横线后会撞车 */
-  let anchorSeq = 0;
 
   function anchorId(): string {
     anchorSeq += 1;
@@ -530,7 +531,6 @@ export function createCheckTree(options: CheckTreeOptions = {}): CheckTree {
       return;
     }
     // 批量折叠改的是整棵树的折叠状态，整段重来更省心
-    anchorSeq = 0;
     rows.clear();
     groupEls.clear();
     rootEls = [];

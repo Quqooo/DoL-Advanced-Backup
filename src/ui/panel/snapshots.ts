@@ -92,10 +92,12 @@ export function createSnapshotPane(deps: SnapshotPaneDeps): { el: HTMLElement; r
    * 有任务在跑就锁住整页：行内按钮与底部按钮一起锁，避免恢复与删除同时作用在同一份快照上。
    * 锁是三个分页共用的，导出或恢复在跑时这一页同样跟着锁。
    */
+  let reloadId = 0;
+  let refreshing = false;
   const syncLocked = (): void => {
     const locked = gate.current() !== null;
     create.disabled = locked;
-    refresh.disabled = locked;
+    refresh.disabled = locked || refreshing;
     for (const node of body.querySelectorAll<HTMLButtonElement>('[data-advbk-snapshot-action]')) {
       node.disabled = locked;
     }
@@ -205,9 +207,13 @@ export function createSnapshotPane(deps: SnapshotPaneDeps): { el: HTMLElement; r
   }
 
   async function reload(): Promise<void> {
+    const id = ++reloadId;
+    refreshing = true;
+    refresh.disabled = true;
     note.textContent = t().loading;
     try {
       const [rows, usage] = await Promise.all([snapshotList(), snapshotUsage()]);
+      if (id !== reloadId || el.isConnected === false) return;
       const free = usage.quota > 0 ? formatBytes(Math.max(0, usage.quota - usage.usage)) : '—';
       note.textContent = t().snapshotUsage(usage.count, formatBytes(usage.bytes), free);
 
@@ -223,7 +229,12 @@ export function createSnapshotPane(deps: SnapshotPaneDeps): { el: HTMLElement; r
       autoGroup.fill(slots);
       manualGroup.fill(manual.length > 0 ? manual.map(meta => rowOf(meta, labelOf(meta))) : [emptyRow()]);
     } catch (error) {
-      note.textContent = describeError(error);
+      if (id === reloadId && el.isConnected !== false) note.textContent = describeError(error);
+    } finally {
+      if (id === reloadId) {
+        refreshing = false;
+        if (el.isConnected !== false) syncLocked();
+      }
     }
   }
 

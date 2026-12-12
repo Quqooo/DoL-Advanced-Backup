@@ -12,7 +12,7 @@ export interface TaskGate {
   /** 抢占；已有任务在跑时返回 null。成功时返回释放函数，重复调用无副作用 */
   take(kind: TaskKind): (() => void) | null;
   /** 任务起止时回调：各分页据此重算自己那排按钮的可用性 */
-  subscribe(listener: () => void): void;
+  subscribe(listener: () => void): () => void;
 }
 
 export function createTaskGate(): TaskGate {
@@ -41,6 +41,7 @@ export function createTaskGate(): TaskGate {
     },
     subscribe(listener) {
       listeners.add(listener);
+      return () => { listeners.delete(listener); };
     },
   };
 }

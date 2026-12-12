@@ -118,7 +118,7 @@ export function itemLabel(item: Item): string {
   if (item.kind === 'save') {
     const slot = slotOfAddr(item.addr);
     const base = slot === 0 ? strings.autoSave : strings.slot(String(slot ?? '?'));
-    return item.label ? `${base}：${item.label}` : base;
+    return item.label ? `${base}${currentLang() === 'zh' ? '：' : ': '}${item.label}` : base;
   }
   if (item.kind === 'save-legacy') return strings.legacySaves;
   // 分组行已经写了「模组排序 / 禁用列表」，这一层写它在存储里的键；
