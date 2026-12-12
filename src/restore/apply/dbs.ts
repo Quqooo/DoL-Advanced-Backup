@@ -45,7 +45,7 @@ async function readLocalOrder(name: string, store: string, orderKey: string): Pr
     const raw = rows.values[index];
     if (typeof raw !== 'string') return null;
     // 图像包模组自己写进 IDB 的记录：用游戏环境的 JSON.parse（2.37 起带标记还原）
-    const parsed = JSON.parse(raw) as unknown;
+    const parsed = parseJson(raw) as unknown;
     return Array.isArray(parsed) && parsed.every(item => typeof item === 'string') ? parsed : null;
   } catch {
     return null;
@@ -68,7 +68,8 @@ async function mergeOrderRecord(section: DbSection, layout?: ImagePackLayout): P
   const record = (active ? store?.records.find(entry => entry.key === active.orderKey) : undefined)
     ?? store?.records.find(entry => entry.key === IMAGE_ORDER_KEY);
   if (!store || !record || typeof record.key !== 'string' || typeof record.value !== 'string') return;
-  const packed = parseJson(record.value) as unknown;
+  let packed: unknown;
+  try { packed = parseJson(record.value); } catch { return; }
   if (!Array.isArray(packed) || !packed.every(item => typeof item === 'string')) return;
   const local = await readLocalOrder(section.name, store.name, record.key);
   if (!local) return;
@@ -118,13 +119,14 @@ interface IdbSource {
  * 预检与写入都要按库切片；`Bundle.read` 没有缓存，不在这里留住就会把上百 MB 的分区
  * 解两遍（再加上建骨架那次，共三次）。
  */
-const idbSources = new WeakMap<RestorePlan, Promise<IdbSource | null>>();
+const idbSources = new WeakMap<RestorePlan['bundle'], Promise<IdbSource | null>>();
 
 async function idbSourceOf(plan: RestorePlan): Promise<IdbSource | null> {
-  let cached = idbSources.get(plan);
+  let cached = idbSources.get(plan.bundle);
   if (!cached) {
     cached = openIdbSource(plan.bundle);
-    idbSources.set(plan, cached);
+    idbSources.set(plan.bundle, cached);
+    void cached.catch(() => idbSources.delete(plan.bundle));
   }
   return await cached;
 }
@@ -141,13 +143,13 @@ async function openIdbSource(bundle: RestorePlan['bundle']): Promise<IdbSource |
 
 /** 库名必须与地址一致、仓名不得重复：包被改过时后面的写入会落到错误的库上 */
 function assertDbSection(section: DbSection, name: string): DbSection {
-  if (!section || section.name !== name || !Array.isArray(section.stores)) {
+  if (!section || section.name !== name || !Number.isSafeInteger(section.version) || section.version < 1 || !Array.isArray(section.stores)) {
     throw messageError('bundleAddressMismatch');
   }
   const stores = new Set<string>();
   for (const store of section.stores) {
     // IndexedDB permits empty object store names; only missing, non-string or duplicate names are invalid.
-    if (typeof store?.name !== 'string' || stores.has(store.name)) throw messageError('bundleAddressMismatch');
+    if (typeof store?.name !== 'string' || !Array.isArray(store.records) || stores.has(store.name)) throw messageError('bundleAddressMismatch');
     stores.add(store.name);
   }
   return section;
@@ -210,11 +212,11 @@ export async function applyDbs(state: ApplyState): Promise<void> {
       state.tick?.((base + fraction * weight) / totalWeight, name, detail, waiting);
     tick(0, undefined, true);
     const size = item.bytes ?? 0;
-    const section = state.takeValidatedDb?.(name) ?? await sectionOf(name, state.tick && size > 0 ? read =>
-      tick(0.4 * Math.min(1, read / size), { unit: 'bytes', done: Math.min(read, size), total: size }, read >= size) : undefined);
-    tick(0.4);
-    throwIfAborted(state.signal);
     try {
+      const section = state.takeValidatedDb?.(name) ?? await sectionOf(name, state.tick && size > 0 ? read =>
+        tick(0.4 * Math.min(1, read / size), { unit: 'bytes', done: Math.min(read, size), total: size }, read >= size) : undefined);
+      tick(0.4);
+      throwIfAborted(state.signal);
       assertWholeDbTarget(name);
       if (orderMerge) await mergeOrderRecord(section, state.plan.imagePacks);
       const decoded = await decodeDbInPlace(section, state.resolve, state.format, (records, total) =>

@@ -185,7 +185,10 @@ async function applyLists(state: ApplyState, env: ModEnv): Promise<void> {
     await writeModList(MOD_ORDER_ADDR, enabled);
     if (!localLists.orderPresent || !sameList(enabled, localLists.enabled)) state.report.needsReload = true;
     const item = orderItem ?? state.plan.items.find(item => item.addr === MOD_ORDER_ADDR);
-    if (item) bump(state.report, item, 'applied');
+    if (item) {
+      bump(state.report, item, 'applied');
+      state.orderCounted = true;
+    }
   } catch (error) {
     const label = !explicitOrder && !hiddenWritten ? messageError('labelModEnabled') : listLabel('order');
     fail(state.report, 'mods', label, error);
@@ -258,7 +261,7 @@ export async function reconcileModOrder(state: ApplyState, preserveMissingOrder 
       await writeModList(MOD_ORDER_ADDR, orderTarget);
       state.report.needsReload = true;
       const item = state.plan.items.find(candidate => candidate.addr === MOD_ORDER_ADDR);
-      if (item && !state.selected.has(MOD_ORDER_ADDR)) bump(state.report, item, 'applied');
+      if (item && !state.orderCounted && !state.selected.has(MOD_ORDER_ADDR)) bump(state.report, item, 'applied');
     } catch (error) {
       fail(state.report, 'mods', listLabel('order'), error);
     }

@@ -127,7 +127,7 @@ test('确认后同数量换地址：不会删除未经确认的新地址', async
   assert.equal(result.deleted, 0);
   assert.equal(data.get(newKey), 'untouched');
   assert.equal(data.get(incoming), 'saved');
-  const phases = ['confirm', 'unpack', 'snapshot', 'validate', 'apply', 'remove'];
+  const phases = ['confirm', 'unpack', 'validate', 'snapshot', 'apply', 'remove'];
   const boundaries = phases.map(phase => progress.findIndex(info => info.phase === phase));
   assert.ok(boundaries.every((index, pos) => index >= 0 && (pos === 0 || index > boundaries[pos - 1])));
   assert.ok(progress.some(info => info.context === 'snapshot' && info.detail?.done === 10));

@@ -1,3 +1,4 @@
+import { importRunning } from './import';
 import { readModNames } from '../store/mods';
 import {
   identifyStoredPack, inspectStoredPacks, removeStoredPacks, storedPackLocations,
@@ -10,7 +11,7 @@ let timer: number | null = null;
 
 /** 不覆盖恢复包或宿主当前的对话框。 */
 function ready(): boolean {
-  return document.visibilityState !== 'hidden' && !document.querySelector('[data-advbk-boot], #ui-dialog.open');
+  return !importRunning && document.visibilityState !== 'hidden' && !document.querySelector('[data-advbk-boot], #ui-dialog.open');
 }
 
 export function startPackWatch(onFound: (pack: StoredPack, removed: boolean) => void | Promise<void>): void {
@@ -24,8 +25,8 @@ export function startPackWatch(onFound: (pack: StoredPack, removed: boolean) => 
     if (!ready()) return;
     if (pending) {
       const pack = pending;
-      pending = null;
       await onFound(pack, true);
+      pending = null;
       return;
     }
 
@@ -47,9 +48,12 @@ export function startPackWatch(onFound: (pack: StoredPack, removed: boolean) => 
     const { first, checked } = await removeStoredPacks(packs, ready);
     for (const { layer, name } of checked) known[layer].add(name);
     if (!first) return;
-    if (ready()) await onFound(first.pack, first.removed);
-    else if (first.removed) pending = first.pack;
+    if (first.removed) pending = first.pack;
     else known[first.pack.layer].delete(first.pack.name);
+    if (!ready()) return;
+    await onFound(first.pack, first.removed);
+    pending = null;
+    known[first.pack.layer].add(first.pack.name);
   };
 
   timer = window.setInterval(() => {

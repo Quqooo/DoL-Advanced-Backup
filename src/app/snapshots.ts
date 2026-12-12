@@ -52,7 +52,9 @@ export interface SnapshotCreateHooks {
 export async function snapshotCreate(label?: string, hooks: SnapshotCreateHooks = {}): Promise<SnapshotMeta> {
   // 扫描也占一截进度：装了几百个模组时它要重读三个存储层，不是瞬时的
   hooks.onProgress?.({ phase: 'scan', ratio: 0 });
+  throwIfAborted(hooks.signal);
   const scanned = await scan(true);
+  throwIfAborted(hooks.signal);
   const run = (onUnsupported?: 'skip'): Promise<SnapshotMeta> => createSnapshot({
     kind: 'manual',
     scanned,
@@ -72,7 +74,10 @@ export async function snapshotCreate(label?: string, hooks: SnapshotCreateHooks 
     return await run();
   } catch (error) {
     // 手动快照同样先问：跳过会生成一份不完整的回滚点，得由用户决定
-    if (!(await askSkipUnsupported(error))) throw error;
+    throwIfAborted(hooks.signal);
+    const skip = await askSkipUnsupported(error);
+    throwIfAborted(hooks.signal);
+    if (!skip) throw error;
     return run('skip');
   }
 }
@@ -182,6 +187,7 @@ export async function snapshotExport(
         stream,
         [
           ...selfFiles(script, VERSION),
+          { name: 'README.txt', bytes: new TextEncoder().encode('Advanced Backup snapshot · pack.zip\n') },
           { name: SELF_PACK_INNER, length: total, write: copy },
         ],
         RESTORE_MOD_NAME,

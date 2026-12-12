@@ -93,7 +93,7 @@ type ImportExecution = Omit<ImportRequest, 'source' | 'bytes'> & {
 
 export type ImportBundleRequest = ImportExecution & { bundle: Bundle };
 
-let importRunning = false;
+export let importRunning = false;
 
 /** 恢复写入必须互斥；只读预览不占这把锁。 */
 async function exclusiveImport<T>(task: () => Promise<T>): Promise<T> {
@@ -122,7 +122,9 @@ export async function importPackage(request: ImportRequest): Promise<ImportResul
   if (!source) throw messageError('importNoSource');
   return exclusiveImport(async () => {
     request.onProgress?.({ phase: 'open', ratio: BAND.open[0], waiting: true });
+    throwIfAborted(request.signal);
     const bundle = await openBundle(source);
+    throwIfAborted(request.signal);
     request.onProgress?.({ phase: 'open', ratio: BAND.open[1] });
     return runImport(bundle, request);
   });
@@ -152,7 +154,9 @@ async function runImport(bundle: Bundle, request: ImportExecution): Promise<Impo
   // 恢复包在 inject_early 阶段就跑到这里，`idb.init(Story.domId)` 可能还没执行：
   // 先等库名定下来，否则扫描的跳过名单与写入目标都会落在占位库上
   emit({ phase: 'scan', ratio: BAND.scan[0], waiting: true });
+  throwIfAborted(request.signal);
   await waitForDbName();
+  throwIfAborted(request.signal);
   useGameDb(dbName(), dbNameReady());
   const prefs = readPrefs();
   const mode = request.mode ?? prefs.restoreMode;
@@ -165,9 +169,12 @@ async function runImport(bundle: Bundle, request: ImportExecution): Promise<Impo
   const keepSelf = request.keepSelf ?? prefs.keepSelf;
   const snapshotEnabled = !request.selfPack && prefs.autoSnapshot;
   const unpackEnd = bundle.manifest.format >= 3 ? 0.28 : 0.4;
-  const snapshotEnd = snapshotEnabled ? unpackEnd + 0.2 : unpackEnd;
+  const snapshotShare = snapshotEnabled ? 0.2 : 0;
+  let snapshotStart = unpackEnd;
+  const afterUnpack = (ratio: number): number => unpackEnd + ratio * (1 - unpackEnd - snapshotShare);
 
   // 归属与镜像都按地址算，拿旧扫描会漏掉刚出现的键
+  throwIfAborted(request.signal);
   const scanned = await scan(true, undefined, request.onProgress ? (done, total) => {
     emit(inProgressRange({ phase: 'scan', ratio: done / total, waiting: done < total,
       detail: { unit: 'items', done, total } }, ...BAND.scan));
@@ -200,11 +207,12 @@ async function runImport(bundle: Bundle, request: ImportExecution): Promise<Impo
         // 恢复包自己跑恢复时不建回滚点：它是一次性的壳，恢复完就卸载自己，没有界面能用上这份快照；
         // 包里若带着快照库，随后的写入还会把它冲掉（`skipsDb` 的 selfPack 例外）。
         if (!snapshotEnabled) return;
-        emit({ phase: 'snapshot', ratio: unpackEnd, waiting: true });
-        let snapshotRatio = unpackEnd;
+        const snapshotEnd = snapshotStart + snapshotShare;
+        emit({ phase: 'snapshot', ratio: snapshotStart, waiting: true });
+        let snapshotRatio = snapshotStart;
         try {
           const snap = await autoSnapshotWithChoice(scanned, request.signal, request.onProgress ? info => {
-            const event = inProgressRange(info, unpackEnd, snapshotEnd);
+            const event = inProgressRange(info, snapshotStart, snapshotEnd);
             // 用户确认跳过后可从头重做快照，整体进度仍保持单调。
             snapshotRatio = Math.max(snapshotRatio, event.ratio);
             emit({ ...event, ratio: snapshotRatio, context: 'snapshot' });
@@ -224,7 +232,10 @@ async function runImport(bundle: Bundle, request: ImportExecution): Promise<Impo
         if (progress.phase === 'apply' || progress.phase === 'remove' || progress.phase === 'reconcile') writing = true;
         if (progress.phase === 'compare' || progress.phase === 'confirm') emit(inProgressRange(progress, ...BAND.compare));
         else if (progress.phase === 'unpack') emit(inProgressRange(progress, BAND.compare[1], unpackEnd));
-        else emit(inProgressRange(progress, snapshotEnd, 1));
+        else if (progress.phase === 'validate') {
+          snapshotStart = afterUnpack(progress.ratio);
+          emit({ ...progress, ratio: snapshotStart });
+        } else emit({ ...progress, ratio: afterUnpack(progress.ratio) + snapshotShare });
       },
       ...(request.signal ? { signal: request.signal } : {}),
     }));

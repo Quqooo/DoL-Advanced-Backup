@@ -3,7 +3,7 @@ import { ownersOf } from '../core/mapping';
 import { dbName, dbNameReady, waitForDbName } from '../host/game';
 import { loadedModNames } from '../host/modloader';
 import { close, countRecords, databaseExists, deleteDatabase, openDb } from '../store/idb';
-import { clearPendingDrop, readPendingDrop } from '../store/pending-drop';
+import { removePendingDrop, readPendingDrop } from '../store/pending-drop';
 import { wholeDbGuard } from '../store/whole-db';
 
 /**
@@ -22,7 +22,7 @@ import { wholeDbGuard } from '../store/whole-db';
  * - 库里必须一条记录都没有：镜像完成后到重载前，宿主可能重新写入数据。
  *
  * 拿不到已加载模组名、或拿不到库列表时整体放弃：那一刻「没有人在用」是假象。
- * 无论走到哪一步，结束都清空标记——重试没有意义（库可能被别的标签页占着），堆积只会让每次启动多读一遍。
+ * 无论走到哪一步，结束都移除本轮标记——重试没有意义（库可能被别的标签页占着），堆积只会让每次启动多读一遍。
  */
 export async function dropPendingEmptyDbs(): Promise<void> {
   const pending = readPendingDrop();
@@ -63,6 +63,6 @@ export async function dropPendingEmptyDbs(): Promise<void> {
       }
     }
   } finally {
-    clearPendingDrop();
+    removePendingDrop(pending);
   }
 }

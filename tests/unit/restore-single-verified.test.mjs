@@ -63,3 +63,19 @@ test('只有普通 Blob ZIP 标记独占预检对象',async ()=>{
   assert.equal((await openBundle(bytes)).ownsParsedSections,undefined);
   assert.equal((await openBundle(new Blob([wrapped]))).ownsParsedSections,undefined);
 });
+
+test('损坏载荷不触发自动快照，预检后取消也不写库', async t => {
+  let snapshots = 0;
+  const before = async () => { snapshots++; };
+  const broken = fixture(t, { invalid: true });
+  await assert.rejects(applyPlan({ ...broken.input, onBeforeWrite: before }));
+  assert.equal(snapshots, 0);
+  const good = fixture(t);
+  const controller = new AbortController();
+  await assert.rejects(applyPlan({ ...good.input, signal: controller.signal, onBeforeWrite: async () => {
+    await before();
+    controller.abort();
+  } }), { name: 'AbortError' });
+  assert.equal(snapshots, 1);
+  assert.deepEqual(good.writes, []);
+});

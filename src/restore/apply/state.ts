@@ -7,6 +7,7 @@ import type { FrozenRestoreMirror } from '../plan/mirror';
 import type { DbSection, RestorePlan, RestoreReport, RestoreWarning } from '../types';
 
 export interface ApplyInput {
+  onBeforeWrite?: () => Promise<void>;
   plan: RestorePlan;
   selected: ReadonlySet<string>;
   /** 这次恢复是恢复包自己在跑：包里那份正本要照装，不能按「不覆盖自己」跳过 */
@@ -24,6 +25,7 @@ export interface ApplyInput {
 }
 
 export interface ApplyState {
+  orderCounted?: boolean;
   plan: RestorePlan;
   selected: ReadonlySet<string>;
   selfPack: boolean;

@@ -108,12 +108,11 @@ export async function restorePackage(input: RestoreInput): Promise<RestoreOutcom
   );
   verifySectionIndex(bundle, plan.sections);
   throwIfAborted(input.signal);
-  await input.onBeforeWrite?.(plan, deletions);
-  throwIfAborted(input.signal);
   const report = await applyPlan({
     plan,
     selected,
     mirror,
+    onBeforeWrite: async () => { await input.onBeforeWrite?.(plan, deletions); },
     ...(input.selfPack ? { selfPack: true } : {}),
     ...(input.keepSelf === false ? { keepSelf: false } : {}),
     ...(progress ? { onProgress: progress } : {}),

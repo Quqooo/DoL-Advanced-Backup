@@ -1,4 +1,5 @@
 import { nameOfAddr } from '../../core/address';
+import { throwIfAborted } from '../../core/error';
 import { categoryOfGroup } from '../../core/item';
 import { parseJson } from '../../core/json';
 import { progressPause } from '../../core/progress';
@@ -37,10 +38,12 @@ export async function applyKeys(state: ApplyState): Promise<void> {
   let seen = 0;
   const pause = progressPause();
   for (const item of items) {
+    throwIfAborted(state.signal);
     state.tick?.(seen / items.length, nameOfAddr(item.addr) ?? item.addr, { unit: 'items', done: seen, total: items.length });
     seen++;
     const nextFrame = pause();
     if (nextFrame) await nextFrame;
+    throwIfAborted(state.signal);
     const incoming = entries.get(item.addr);
     if (incoming === undefined) {
       bump(state.report, item, 'skipped');
