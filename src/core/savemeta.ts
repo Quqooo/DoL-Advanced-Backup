@@ -1,3 +1,4 @@
+import { parseJson } from './json';
 import { isRecord } from './guards';
 import { isNewer, numberedVersion } from './version';
 
@@ -58,7 +59,7 @@ export function legacyGameVersionOf(raw: string | null): string | undefined {
   if (raw === null) return undefined;
   let saves: unknown;
   try {
-    saves = JSON.parse(raw);
+    saves = parseJson(raw);
   } catch {
     return undefined;
   }

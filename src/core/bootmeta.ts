@@ -73,7 +73,7 @@ export async function readBootMeta(value: string | Uint8Array): Promise<BootMeta
         ...(dependenceInfo ? { dependenceInfo } : {}),
       };
     }
-    const raw = await readZipEntry(bytes, 'boot.json');
+    const raw = await readZipEntry(bytes, 'boot.json', undefined, 2 * 1024 * 1024);
     if (!raw) return null;
     // ModLoader 用 JSON5 读 boot.json，尾逗号很常见；这里跟着宽松一点
     return bootMetaOf(parseLooseJson(new TextDecoder().decode(raw)));

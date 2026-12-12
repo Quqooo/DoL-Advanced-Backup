@@ -69,13 +69,28 @@ const BOUNDED_FEED = 1024;
  * 小条目只分配声明大小的目的缓冲，逐块拷入，超出时立即取消/停止。
  * fflate 的 inflateSync({ out }) 会截断结果，因此不能用它判定实际长度。
  */
-export async function tryInflateRawBounded(data: Uint8Array, limit: number): Promise<Uint8Array | null> {
-  const output = new Uint8Array(limit);
+export async function tryInflateRawBounded(data: Uint8Array, limit: number, onRead?: (bytes: number) => void): Promise<Uint8Array | null> {
+  let output = new Uint8Array(Math.min(limit, 8 * 1024 * 1024));
+  let reported = 0;
+  let callbackFailed = false;
+  const report = (): void => {
+    if (!onRead || used <= reported) return;
+    reported = used;
+    callbackFailed = true;
+    onRead(used);
+    callbackFailed = false;
+  };
   let used = 0;
   const accept = (chunk: Uint8Array): void => {
     if (chunk.byteLength > limit - used) throw new DecodeOutputLimit(limit);
+    if (used + chunk.length > output.length) {
+      const next = new Uint8Array(Math.min(limit, Math.max(output.length * 2, used + chunk.length)));
+      next.set(output);
+      output = next;
+    }
     output.set(chunk, used);
     used += chunk.byteLength;
+    if (used - reported >= 1024 * 1024) report();
   };
 
   if (typeof DecompressionStream === 'function') {
@@ -99,7 +114,7 @@ export async function tryInflateRawBounded(data: Uint8Array, limit: number): Pro
       try {
         for (;;) {
           const { done, value } = await reader.read();
-          if (done) return output.subarray(0, used);
+          if (done) { report(); return output.subarray(0, used); }
           accept(value);
         }
       } catch (error) {
@@ -110,7 +125,7 @@ export async function tryInflateRawBounded(data: Uint8Array, limit: number): Pro
       }
     } catch (error) {
       // 超预算不是解码器不兼容；绝不能改走另一条解码路径。
-      if (error instanceof DecodeOutputLimit) throw error;
+      if (callbackFailed || error instanceof DecodeOutputLimit) throw error;
       used = 0;
     }
   }
@@ -121,9 +136,10 @@ export async function tryInflateRawBounded(data: Uint8Array, limit: number): Pro
       inflater.push(data.subarray(at, at + BOUNDED_FEED));
     }
     inflater.push(new Uint8Array(0), true);
+    report();
     return output.subarray(0, used);
   } catch (error) {
-    if (error instanceof DecodeOutputLimit) throw error;
+    if (callbackFailed || error instanceof DecodeOutputLimit) throw error;
     return null;
   }
 }

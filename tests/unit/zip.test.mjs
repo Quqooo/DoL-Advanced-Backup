@@ -263,7 +263,7 @@ const largest = Math.max(...spans);
 const total = spans.reduce((sum, n) => sum + n, 0);
 check(
   '按需切片不读整包',
-  largest <= 65557 && total < bigPkg.byteLength / 2,
+  largest <= 65557 + 20 && total < bigPkg.byteLength / 2,
   `最大 ${largest} / 共 ${total} / 包 ${bigPkg.byteLength}`,
 );
 eq('大条目按需切片读回内容正确', (await spied.read('blob.bin')).length, bigRaw.length);

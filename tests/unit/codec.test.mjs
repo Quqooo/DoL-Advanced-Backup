@@ -210,3 +210,17 @@ check('等长但内容变了会被拒', changed !== null);
 eq('报错用可翻译的词条', changed?.id, 'modChangedDuringExport');
 eq('报错带上存储名', changed?.params, ['probe.mod.zip']);
 check('长度变了也会被拒', (await errorOfMod(bytesOf('short'))) !== null);
+
+const assert = await import('node:assert/strict');
+await assert.rejects(decodeEntry(packed.data, 8, 1), { name: 'DecodeOutputLimit' });
+await assert.rejects(decodeEntry(zstd.data, 93, 1), { name: 'DecodeOutputLimit' });
+for (let n = 5; n < 18; n++) {
+  const frame = new Uint8Array(n);
+  frame.set([0x28, 0xb5, 0x2f, 0xfd, 0xc3]);
+  await assert.rejects(decodeEntry(frame, 93, 128), /invalid ZSTD frame/);
+}
+const { patternIssue } = await load('core/mapping/pattern.ts', 'mapping-budget');
+for (const pattern of ['((a+))+b', '((?:a+))+b', '(a|aa)+b', 'a+a+b']) {
+  assert.equal(patternIssue(pattern), 'patternNested');
+}
+assert.equal(patternIssue(/^\(a[+*]+\)$/.source), null);

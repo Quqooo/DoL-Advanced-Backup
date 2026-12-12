@@ -65,15 +65,23 @@ export function badgeOfRule(rule: Rule): string {
  */
 export const MAX_PATTERN_SOURCE = 512;
 
-/**
- * 拒绝经典的嵌套量词（`(a+)+` / `(a*)*` / `(a{2,})+`）：它们对不匹配的输入
- * 指数级回溯。`(ab+)?` 这类外层是可选的不加倍，不拦。
- *
- * 只能拦截这种写法；`(a|aa)+` 一类靠分支重叠的回溯仍可能很慢，长度上限是第二道约束。
- */
+/** 只允许一次可变重复，避免嵌套、重叠分支和相邻重复造成回溯。 */
 export function patternIssue(source: string): string | null {
   if (source.length > MAX_PATTERN_SOURCE) return 'patternTooLong';
-  if (/\((?:\?:)?[^()]*[+*{][^()]*\)[+*{]/.test(source)) return 'patternNested';
+  let inClass = false;
+  let repeated = false;
+  let optional = 0;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '\\') { i++; continue; }
+    if (inClass) { if (ch === ']') inClass = false; continue; }
+    if (ch === '[') { inClass = true; continue; }
+    if (ch === '(' && source[i + 1] === '?') i++;
+    if (ch === '?' && ++optional > 8) return 'patternNested';
+    if (ch !== '*' && ch !== '+' && !(ch === '{' && /^\{\d+(?:,\d*)?\}/.test(source.slice(i)))) continue;
+    if (repeated || source[i - 1] === ')') return 'patternNested';
+    repeated = true;
+  }
   return null;
 }
 

@@ -10,7 +10,7 @@
  */
 
 import { crc32 } from './crc32';
-import { DecodeOutputLimit, tryInflateRaw, tryInflateRawBounded } from './deflate';
+import { DecodeOutputLimit, tryInflateRawBounded } from './deflate';
 import { CENTRAL_SIZE, EOCD_SIZE, LOCAL_SIZE } from './zipstruct';
 
 /** 0 = STORE，8 = deflate，93 = zstd（本模组的 ZSTD 档） */
@@ -39,7 +39,7 @@ const EOCD = 0x06054b50;
 const CENTRAL = 0x02014b50;
 const LOCAL = 0x04034b50;
 /** 注释最长 65535，加 EOCD 本身；回溯不超过这个长度 */
-const TAIL = 65535 + EOCD_SIZE;
+const TAIL = 65535 + EOCD_SIZE + 20;
 
 function viewOf(bytes: Uint8Array): DataView {
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -63,9 +63,13 @@ function findEocd(view: DataView): number {
 }
 
 /** 中央目录或条目数超出 uint32/uint16 时，普通 EOCD 会写满字段，真实值在 zip64 记录里 */
-function isZip64(view: DataView, eocd: number): boolean {
-  // zip64 定位器紧挨在经典 EOCD 之前
-  return eocd >= 20 && view.getUint32(eocd - 20, true) === 0x07064b50;
+function checkDirectory(view: DataView, at: number): void {
+  if ((at >= 20 && view.getUint32(at - 20, true) === 0x07064b50)
+    || view.getUint32(at + 12, true) === 0xffffffff || view.getUint32(at + 16, true) === 0xffffffff
+    || [4, 6, 8, 10].some(offset => view.getUint16(at + offset, true) === 0xffff)) throw new Zip64Unsupported();
+  if (view.getUint32(at + 4, true) || view.getUint16(at + 8, true) !== view.getUint16(at + 10, true)) {
+    throw new ZipMultiVolumeUnsupported();
+  }
 }
 
 /** 读到 zip64 归档时抛这个：本模组不实现 zip64，要给出明确原因而不是空包 */
@@ -97,6 +101,7 @@ function decodeName(bytes: Uint8Array, utf8: boolean): string {
 function parseCentral(bytes: Uint8Array, from: number, count: number): CentralEntry[] {
   const view = viewOf(bytes);
   const out: CentralEntry[] = [];
+  const names = new Set<string>();
   let offset = from;
   for (let index = 0; index < count; index++) {
     if (offset + CENTRAL_SIZE > view.byteLength || view.getUint32(offset, true) !== CENTRAL) break;
@@ -106,8 +111,13 @@ function parseCentral(bytes: Uint8Array, from: number, count: number): CentralEn
     if (offset + CENTRAL_SIZE + nameLength + extraLength + commentLength > view.byteLength) break;
     // 第 11 位是「名字按 UTF-8 编码」；没设时按 ZIP 规范的 CP437 解，而不是硬当 UTF-8
     const utf8 = (view.getUint16(offset + 8, true) & 0x0800) !== 0;
+    const name = decodeName(bytes.subarray(offset + CENTRAL_SIZE, offset + CENTRAL_SIZE + nameLength), utf8);
+    if (names.has(name)) return [];
+    names.add(name);
+    if ([20, 24, 42].some(field => view.getUint32(offset + field, true) === 0xffffffff)) throw new Zip64Unsupported();
+    if (view.getUint16(offset + 34, true)) throw new ZipMultiVolumeUnsupported();
     out.push({
-      name: decodeName(bytes.subarray(offset + CENTRAL_SIZE, offset + CENTRAL_SIZE + nameLength), utf8),
+      name,
       method: view.getUint16(offset + 10, true) as ZipMethod,
       comp: view.getUint32(offset + 20, true),
       size: view.getUint32(offset + 24, true),
@@ -116,7 +126,7 @@ function parseCentral(bytes: Uint8Array, from: number, count: number): CentralEn
     });
     offset += CENTRAL_SIZE + nameLength + extraLength + commentLength;
   }
-  return out;
+  return out.length === count ? out : [];
 }
 
 /**
@@ -171,6 +181,7 @@ export function listZipEntries(bytes: Uint8Array): ZipListEntry[] {
   const view = viewOf(bytes);
   const eocd = findEocd(view);
   if (eocd < 0) return [];
+  checkDirectory(view, eocd);
   const count = view.getUint16(eocd + 10, true);
   return parseCentral(bytes, view.getUint32(eocd + 16, true), count).map(
     ({ name, method, comp, size, crc }) => ({ name, method, comp, size, crc }),
@@ -188,13 +199,16 @@ export async function readZipEntry(
   bytes: Uint8Array,
   name: string,
   decode?: EntryDecoder,
+  maxSize = 0xfffffffe,
 ): Promise<Uint8Array | null> {
   const view = viewOf(bytes);
   const eocd = findEocd(view);
   if (eocd < 0) return null;
+  checkDirectory(view, eocd);
   const count = view.getUint16(eocd + 10, true);
   const entry = parseCentral(bytes, view.getUint32(eocd + 16, true), count).find(item => item.name === name);
   if (!entry) return null;
+  if (entry.size > maxSize || (entry.method === 0 && entry.comp !== entry.size)) return null;
   if (entry.localOffset + LOCAL_SIZE > view.byteLength) return null;
   const head = new DataView(bytes.buffer, bytes.byteOffset + entry.localOffset, LOCAL_SIZE);
   const start = dataStartOf(head);
@@ -208,7 +222,7 @@ export async function readZipEntry(
     : entry.method === 0
       ? owned
       : entry.method === 8
-        ? await tryInflateRaw(owned)
+        ? await tryInflateRawBounded(owned, entry.size)
         : null;
   return verifiedBytes(entry, decoded) ? decoded : null;
 }
@@ -298,13 +312,7 @@ export async function openZip(source: ZipSource, limits?: ZipDirectoryLimits): P
   const tailView = viewOf(tail);
   const rel = findEocd(tailView);
   if (rel < 0) return empty;
-  // zip64 把真实条目数与偏移放在另一条记录里；本模组不实现，明确报错而不是返回空包
-  if (isZip64(tailView, rel)) throw new Zip64Unsupported();
-  // 末卷的目录偏移以卷为单位，不能用于定位整份归档的数据。
-  if (tailView.getUint16(rel + 4, true) !== 0 || tailView.getUint16(rel + 6, true) !== 0) {
-    throw new ZipMultiVolumeUnsupported();
-  }
-
+  checkDirectory(tailView, rel);
   const eocdAbs = tailStart + rel;
   const count = tailView.getUint16(rel + 10, true);
   const centralStart = tailView.getUint32(rel + 16, true);
@@ -365,7 +373,7 @@ export async function openZip(source: ZipSource, limits?: ZipDirectoryLimits): P
           : entry.method === 0
             ? owned
             : entry.method === 8
-              ? await (limits ? tryInflateRawBounded(owned, entry.size) : tryInflateRaw(owned))
+              ? await tryInflateRawBounded(owned, entry.size)
               : null;
       } catch (error) {
         if (error instanceof DecodeOutputLimit) throw new ZipBudgetExceeded(name, 'actual', error.limit);

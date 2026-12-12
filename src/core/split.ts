@@ -48,6 +48,7 @@ export function splitPackage(
     size,
     ...dosTime(new Date()),
   };
+  if (facts.nameBytes.length > 0xffff) throw messageError('splitTooLarge');
   const local = localHeader(facts);
   // 条目从第一卷开始，本地头在归档起点。
   const central = centralHeader(facts, 0);
@@ -63,6 +64,7 @@ export function splitPackage(
   // 末卷已能放下完整中央目录时保留原卷边界，否则把末卷起点提前到目录开头。
   const lastStart = Math.min((count - 1) * partSize, centralStart);
   const centralOffset = centralStart - lastStart;
+  if (centralOffset > MAX_UINT32) throw messageError('splitTooLarge');
   const whole = new Blob([local as unknown as BlobPart, packageBlob, central as unknown as BlobPart, eocdRecord(1, central.length, centralOffset, count - 1) as unknown as BlobPart]);
 
   const parts: SplitPart[] = [];

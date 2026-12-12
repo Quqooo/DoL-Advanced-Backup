@@ -62,7 +62,7 @@ export interface ZipEntry {
  * 因此在这里提前失败，把「导出成功但装不上」变成明确的报错。
  */
 function assertCapacity(what: string, value: number, limit: number): void {
-  if (value > limit) throw new Error(`${what}超过 ${limit}，暂不支持 zip64`);
+  if (!Number.isSafeInteger(value) || value < 0 || value > limit) throw new Error(`${what}超过 ${limit}，暂不支持 zip64`);
 }
 
 /** 本地头与中央目录共用条目派生值，避免长度或 CRC 不一致。 */
@@ -71,8 +71,10 @@ function factsOf(entry: ZipEntry, fallbackTime: Date): ZipEntryHeader {
   const comp = payloadLength(entry.data);
   assertCapacity(`条目 ${entry.name} 的压缩后长度`, comp, MAX_UINT32);
   assertCapacity(`条目 ${entry.name} 的原始长度`, entry.size ?? comp, MAX_UINT32);
+  const nameBytes = new TextEncoder().encode(entry.name);
+  assertCapacity('文件名长度', nameBytes.length, 0xffff);
   return {
-    nameBytes: new TextEncoder().encode(entry.name),
+    nameBytes,
     method: entry.method ?? 0,
     crc: entry.crc ?? payloadCrc(entry.data),
     comp,
@@ -100,6 +102,7 @@ export function zipPlanSize(entries: readonly ZipPlanEntry[], limits?: ZipDirect
   for (const entry of entries) {
     assertCapacity(`条目 ${entry.name} 的长度`, entry.comp, MAX_UINT32);
     const nameLength = encoder.encode(entry.name).length;
+    assertCapacity('文件名长度', nameLength, 0xffff);
     total += LOCAL_SIZE + nameLength + entry.comp;
     central += CENTRAL_SIZE + nameLength;
   }
@@ -121,6 +124,7 @@ export function zipSize(entries: readonly ZipEntry[]): number {
 }
 
 export function zipBytes(entries: readonly ZipEntry[]): Uint8Array {
+  assertCapacity('条目数', entries.length, MAX_ENTRIES);
   const now = new Date();
   const facts = entries.map(entry => factsOf(entry, now));
 
@@ -130,6 +134,7 @@ export function zipBytes(entries: readonly ZipEntry[]): Uint8Array {
     total += CENTRAL_SIZE + facts[index].nameBytes.length;
   }
 
+  assertCapacity('包的大小', total, MAX_UINT32);
   const out = new Uint8Array(total);
   let offset = 0;
   const offsets: number[] = [];
@@ -204,6 +209,7 @@ export class ZipWriter {
   async finish(): Promise<void> {
     assertCapacity('条目数', this.facts.length, MAX_ENTRIES);
     const centralStart = this.offset;
+    assertCapacity('中央目录偏移', centralStart, MAX_UINT32);
     let centralSize = 0;
     // 文件句柄每次写入都需跨进程，按有限批次提交目录，避免整份合并。
     const batch: Uint8Array[] = [];
@@ -219,6 +225,7 @@ export class ZipWriter {
         pending = 0;
       }
     }
+    assertCapacity('中央目录长度', centralSize, MAX_UINT32);
     batch.push(eocdRecord(this.facts.length, centralSize, centralStart));
     await this.sink.write(concatChunks(batch, pending + EOCD_SIZE));
     this.offset += centralSize + EOCD_SIZE;

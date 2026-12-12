@@ -88,7 +88,8 @@ export async function readHandleEntry(
   { verified = false, allowOpaqueFallback = false } = {},
 ): Promise<Uint8Array> {
   const meta = metaOf(file);
-  const cap = openingEntryLimits(path, limits);
+  const opening = openingEntryLimits(path, limits);
+  const cap = opening ?? (meta && compressedOf(file) ? { output: meta.size, input: 0xfffffffe } : undefined);
   let bytes: Uint8Array;
   if (cap) {
     const raw = compressedOf(file);
@@ -113,7 +114,7 @@ export async function readHandleEntry(
   } else {
     bytes = await extractOpaque(file, path);
   }
-  if (meta && (bytes.byteLength !== meta.size || ((cap || !verified) && crc32(bytes) !== (meta.crc >>> 0)))) {
+  if (meta && (bytes.byteLength !== meta.size || ((opening || !verified) && crc32(bytes) !== (meta.crc >>> 0)))) {
     throw new BundleError('verify', 'bundleCrcMismatch', path);
   }
   return bytes;

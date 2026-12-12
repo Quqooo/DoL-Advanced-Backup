@@ -52,9 +52,11 @@ function frameSize(bytes: Uint8Array): number | null {
   const header = bytes[4];
   const singleSegment = (header & 0x20) !== 0;
   const flag = header >>> 6;
-  if (flag === 0 && !singleSegment) return null;
   const dictBytes = [0, 1, 2, 4][header & 3];
   const offset = 5 + (singleSegment ? 0 : 1) + dictBytes;
+  const width = flag === 0 && !singleSegment ? 0 : 1 << flag;
+  if (offset + width > bytes.length) throw new Error('invalid ZSTD frame');
+  if (!width) return null;
   if (flag === 0) return view.getUint8(offset);
   if (flag === 1) return view.getUint16(offset, true) + 256;
   if (flag === 2) return view.getUint32(offset, true);

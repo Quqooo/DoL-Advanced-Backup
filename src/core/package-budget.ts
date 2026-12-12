@@ -14,7 +14,7 @@ const MiB = 1024 * 1024;
 /** 写入也遵守读端上限，避免成功导出无法打开的包。 */
 export const OPEN_LIMITS: Readonly<OpenBundleLimits> = Object.freeze({
   centralBytes: 8 * MiB,
-  centralEntries: 65_535,
+  centralEntries: 65_534,
   containerMetadataBytes: 4 * MiB,
   manifestBytes: 8 * MiB,
   mappingBytes: 2 * MiB,
