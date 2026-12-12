@@ -3,7 +3,7 @@ import { bootMetaOf, type BootMeta } from '../core/bootmeta';
 import { messageError } from '../core/error';
 import { stringifyJson } from '../core/json';
 import type { DeleteResult } from '../core/types';
-import { abortQuietly, close, deleteByKeys, ensureDb, getAllWithKeys, openDb, putRecords, request } from './idb';
+import { abortQuietly, close, deleteIfPresent, ensureDb, getAllWithKeys, openDb, putRecords, request } from './idb';
 import { listStorageKeys, readKey, removeKeys } from './local';
 import { chunkedModLoader, localModKeys, modKeys, type ModKeys } from './modkeys';
 
@@ -226,13 +226,14 @@ export async function probeValueType(): Promise<ModValueType> {
   try {
     const store = db.transaction(keys.store, 'readonly').objectStore(keys.store);
     const all = await request(store.getAllKeys());
+    const loader = chunkedModLoader();
+    const control = modControlKeys(keys, loader);
     for (const key of all) {
-      const name = String(key);
-      if (name === keys.list || name === keys.hidden) continue;
-      const value = await request(store.get(key));
+      if (typeof key !== 'string' || !key.startsWith(keys.prefix) || control.has(key)) continue;
+      if (loader && internalModKey(key)) continue;
+      const value = await request(db.transaction(keys.store, 'readonly').objectStore(keys.store).get(key));
       if (typeof value === 'string') return 'string';
       if (value instanceof Uint8Array) return 'uint8array';
-      return 'empty';
     }
     return 'empty';
   } finally {
@@ -377,9 +378,7 @@ export async function deleteModValue(name: string): Promise<DeleteResult> {
   const db = await openDb(keys.db);
   if (db) {
     try {
-      const store = db.transaction(keys.store, 'readonly').objectStore(keys.store);
-      if ((await request(store.get(key))) !== undefined) existed = true;
-      await deleteByKeys(db, keys.store, [key]);
+      if (await deleteIfPresent(db, keys.store, key)) existed = true;
     } finally {
       close(db);
     }

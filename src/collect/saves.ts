@@ -6,7 +6,7 @@ import type { Item } from '../core/item';
 import { legacyHasSave } from '../core/legacy';
 import { stringifyJson } from '../core/json';
 import { dateOf, saveIdOf, saveNameOf } from '../core/savemeta';
-import { encodingOf, readDetails, readLegacy, readSaves } from '../store/saves';
+import { encodingOf, readLegacy, readSaveSlots } from '../store/saves';
 import type { CollectContext, Collector, CollectResult } from './index';
 
 function jsonBytes(value: unknown): number {
@@ -20,7 +20,7 @@ function jsonBytes(value: unknown): number {
 export const savesCollector: Collector = {
   name: 'saves',
   async collect(ctx: CollectContext): Promise<CollectResult> {
-    const [saves, details] = await Promise.all([readSaves(), readDetails()]);
+    const { saves, details } = await readSaveSlots();
     const detailBySlot = new Map(details.map(record => [record.slot, record]));
     const items: Item[] = saves.map(record => {
       const detail = detailBySlot.get(record.slot);

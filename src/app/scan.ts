@@ -13,6 +13,7 @@ import { session } from './session';
 export type ScanBatch = (items: readonly Item[]) => void;
 
 interface PendingScan {
+  generation: number;
   promise: Promise<ScanResult>;
   /** 已经产出的批次：迟到的一方先补齐再跟后面的 */
   parts: (readonly Item[])[];
@@ -58,14 +59,18 @@ export async function scan(
   // 游戏可能用 `idb.init(name)` 换过库名：每次扫描前对一次，store 不必自己碰宿主
   useGameDb(dbName(), dbNameReady());
   const state = session();
-  if (force) state.scanGeneration++;
+  if (force) {
+    state.scanGeneration++;
+    state.scan = null;
+  }
+  const generation = state.scanGeneration;
   if (!force && state.scan) {
     onBatch?.(state.scan.items);
     return state.scan;
   }
 
   if (pending) {
-    if (!force) {
+    if (!force && pending.generation === generation) {
       // 记下这一轮：await 回来时全局的 pending 已经被它自己清掉了
       const job = pending;
       for (const part of job.parts) onBatch?.(part);
@@ -87,14 +92,14 @@ export async function scan(
   const listeners = new Set<ScanBatch>(onBatch ? [onBatch] : []);
   let job!: PendingScan;
   const promise = collectAll(items => {
-    if (job.stale) return;
+    if (job.stale || generation !== state.scanGeneration) return;
     parts.push(items);
     for (const listener of listeners) listener(items);
   }, (done, total) => {
-    if (!job.stale) onProgress?.(done, total);
+    if (!job.stale && generation === state.scanGeneration) onProgress?.(done, total);
   })
     .then(result => {
-      if (job.stale) return result;
+      if (job.stale || generation !== state.scanGeneration) return result;
       state.scan = result;
       state.scans++;
       return result;
@@ -106,7 +111,7 @@ export async function scan(
         notifyScan();
       }
     });
-  job = { promise, parts, listeners, stale: false };
+  job = { generation, promise, parts, listeners, stale: false };
   pending = job;
   notifyScan();
   return promise;
@@ -133,6 +138,10 @@ export async function retryCollector(name: string): Promise<ScanResult | null> {
 
   try {
     const ctx = contextOf(claimedAddrs(next), makeGroupContext(currentOrigin(), undefined, imagePackKeys()));
+    if (name === 'moddata') {
+      ctx.bootMetas = next.items.flatMap(item => item.collector === 'mods' && item.label
+        ? [{ name: item.label, ...(item.modAlias ? { alias: item.modAlias } : {}) }] : []);
+    }
     if (name === 'other') {
       // `other` 组不产出认领，重跑只需重新计算一次差集
       next.items.push(...(await collectLeftover(ctx)));

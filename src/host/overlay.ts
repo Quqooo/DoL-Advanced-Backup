@@ -181,6 +181,7 @@ function publishLabel(): void {
  * 还没写完的节点。这里只把原版节点挪进隐藏容器，再挂自己的面板。
  */
 export function enterTab(): void {
+  watchOverlayClose();
   const content = document.getElementById('customOverlayContent');
   if (!content) return;
   const bar = document.getElementById('overlayTabs');

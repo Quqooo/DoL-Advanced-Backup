@@ -9,7 +9,6 @@ const api = await load({
     export { inspectPackage, importBundle, deletionsOf } from './src/app/import';
     export { scan } from './src/app/scan';
     export { contextOf } from './src/collect';
-    export { publishBootMetas } from './src/collect/bootmetas';
     export { modDataCollector } from './src/collect/moddata';
     export { makeGroupContext } from './src/core/group';
     export { crc32 } from './src/core/crc32';
@@ -136,10 +135,9 @@ test('导出的最小表按界面语言写入内置文案，保留第三方原�
 
 test('共享地址按首条映射分组，后续映射的已装模组也计入归属', async t => {
   setup(t);
-  t.after(() => api.publishBootMetas(new Map()));
   assert.equal(api.register({ mod: 'Shared owner', label: 'Shared owner', keys: [SHARED] }), true);
-  api.publishBootMetas(new Map([['shared.zip', { name: 'Shared owner' }]]));
   const context = api.contextOf(new Set(), api.makeGroupContext('fixture.invalid'));
+  context.bootMetas = [{ name: 'Shared owner' }];
   const { items } = await api.modDataCollector.collect(context);
   const shared = items.filter(entry => entry.addr === addr(SHARED));
   assert.equal(shared.length, 1);

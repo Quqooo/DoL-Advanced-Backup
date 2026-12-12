@@ -68,7 +68,7 @@ function bundle(name, format) {
 test('本机映射不能把动态宿主库变成整库条目，槽位和模组仍参与各自的范围', async t => {
   const { measured } = setup(t);
   api.register([{ mod: 'Fixture', label: 'Fixture', dbs: [game, loader, ordinary] }]);
-  const ctx = { storageKeys: () => [], claimed: new Set(), group: api.makeGroupContext('https://fixture.invalid') };
+  const ctx = { bootMetas: [], storageKeys: () => [], claimed: new Set(), group: api.makeGroupContext('https://fixture.invalid') };
   assert.deepEqual((await api.modDataCollector.collect(ctx)).items.map(x => x.addr), [api.idbAddr(ordinary)]);
   assert.deepEqual(measured, [ordinary]);
   const addrs = await api.listAddrs({ completed: new Set(['saves']), storageKeys: () => [],

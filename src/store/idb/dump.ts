@@ -390,19 +390,24 @@ function measureStore(db: IDBDatabase, store: string, limits: Required<MeasureBu
     let count = 0;
     let bytes = 0;
     cursorRequest.onerror = () => reject(cursorRequest.error ?? new Error('cursor failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('measurement aborted'));
     cursorRequest.onsuccess = () => {
-      const cursor = cursorRequest.result;
-      if (!cursor) {
-        resolve({ name: store, count, bytes, complete: true });
-        return;
+      try {
+        const cursor = cursorRequest.result;
+        if (!cursor) {
+          resolve({ name: store, count, bytes, complete: true });
+          return;
+        }
+        count++;
+        bytes += valueSize(cursor.value);
+        if (count >= limits.maxRecords || bytes >= limits.maxBytes) {
+          resolve({ name: store, count, bytes, complete: false });
+          return;
+        }
+        cursor.continue();
+      } catch (error) {
+        reject(error);
       }
-      count++;
-      bytes += valueSize(cursor.value);
-      if (count >= limits.maxRecords || bytes >= limits.maxBytes) {
-        resolve({ name: store, count, bytes, complete: false });
-        return;
-      }
-      cursor.continue();
     };
   });
 }

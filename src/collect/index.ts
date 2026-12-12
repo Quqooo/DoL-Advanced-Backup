@@ -14,6 +14,7 @@ import { otherCollector } from './other';
 import { savesCollector } from './saves';
 
 export interface CollectContext {
+  bootMetas: readonly import('../core/bootmeta').BootMeta[];
   /** 已被前面采集器认领的地址，`other` 用来排除 */
   claimed: ReadonlySet<string>;
   /** 本轮已成功采集的组；失败时仍由 other 尝试枚举。 */
@@ -72,6 +73,7 @@ export function contextOf(
   const keys: Partial<Record<StorageKind, string[]>> = {};
   const storageKeys = (kind: StorageKind): readonly string[] => keys[kind] ??= listStorageKeys(kind);
   return {
+    bootMetas: [],
     claimed,
     completed,
     group,

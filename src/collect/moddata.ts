@@ -7,7 +7,6 @@ import { list as mappingList, matchesRule, ownersOf, selfEntry, type MappingChan
 import { databases } from '../store/idb';
 import { measureDatabase } from '../store/idb/dump';
 import { readKey } from '../store/local';
-import { bootMetas } from './bootmetas';
 import { wholeDbGuard } from '../store/whole-db';
 import { measuredDbItem } from './dbitem';
 import type { CollectContext, Collector, CollectResult } from './index';
@@ -30,7 +29,7 @@ export const modDataCollector: Collector = {
     const present = await databases();
     const issue = wholeDbGuard();
     const dbNames = present.map(item => item.name).filter(name => !issue(name) && !ctx.claimed.has(idbAddr(name)));
-    const metas = [...bootMetas().values()];
+    const metas = ctx.bootMetas;
     const self = selfEntry();
     const items: Item[] = [];
     /** 一个键只属于一条映射：两条表项冲突时按首条命中归组，否则同一地址会出现两行 */

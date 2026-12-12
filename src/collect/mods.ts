@@ -12,7 +12,6 @@ import {
   type ModReader,
   type ModValue,
 } from '../store/mods';
-import { publishBootMetas } from './bootmetas';
 import type { CollectContext, Collector, CollectResult } from './index';
 
 // 注入包由页面持有。仅复用上轮同位置且内容全等的字符串，解析失败时下轮重试。
@@ -144,7 +143,7 @@ export const modsCollector: Collector = {
     }
 
     lastInjected = nextInjected;
-    publishBootMetas(metas);
+    ctx.bootMetas = [...metas.values()];
 
     // localStorage 层的副本与列表键已经被模组条目代表，不再单独成条；
     // 认领的键名要跟着加载器走，改过名的宿主上才对得上

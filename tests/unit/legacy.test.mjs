@@ -25,8 +25,7 @@ const { savesCollector } = await load('collect/saves.ts', 'legacy-collect', {
       build.onResolve({ filter: /^\.\.\/store\/saves$/ }, args => ({ path: args.path, namespace: 'legacy-collect' }));
       build.onLoad({ filter: /.*/, namespace: 'legacy-collect' }, () => ({
         contents: `const state = globalThis.legacyCollectState;
-          export const readSaves = async () => state.saves;
-          export const readDetails = async () => state.details;
+          export const readSaveSlots = async () => ({ saves: state.saves, details: state.details });
           export const readLegacy = () => state.legacy;
           export const encodingOf = () => 'unknown';`,
         loader: 'js',

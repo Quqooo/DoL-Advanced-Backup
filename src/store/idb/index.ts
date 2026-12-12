@@ -56,7 +56,11 @@ export async function openDb(name: string): Promise<IDBDatabase | null> {
     };
     open.onsuccess = () => {
       if (blocked) open.result.close();
-      else resolve(open.result);
+      else {
+        const db = open.result;
+        db.onversionchange = () => close(db);
+        resolve(db);
+      }
     };
     open.onerror = () => absent ? resolve(null) : reject(messageError('openDbFailed', name));
     open.onblocked = () => {
@@ -126,7 +130,11 @@ export function openWithStores(
     };
     open.onsuccess = () => {
       if (blocked) close(open.result);
-      else resolve(open.result);
+      else {
+        const db = open.result;
+        db.onversionchange = () => close(db);
+        resolve(db);
+      }
     };
     open.onerror = () => reject(upgradeError ?? open.error ?? new Error(`open ${name} failed`));
     open.onblocked = () => {
@@ -324,3 +332,13 @@ export async function clearDatabase(name: string): Promise<number> {
 
 /** IndexedDB 允许的键类型 */
 export type DbKey = string | number | Date | ArrayBuffer | readonly (string | number | Date | ArrayBuffer)[];
+
+export async function deleteIfPresent(db: IDBDatabase, store: string, key: IDBValidKey): Promise<boolean> {
+  let existed = false;
+  await writeTx(db, store, 'delete', target => {
+    const count = target.count(key);
+    count.onsuccess = () => { existed = count.result > 0; };
+    target.delete(key);
+  });
+  return existed;
+}

@@ -234,8 +234,13 @@ export async function openSink(nameHint: string, hooks: SaveHooks = {}): Promise
         stream: () => fileStream(handle),
         write: async blob => {
           const writable = await handle.createWritable();
-          await writable.write(blob);
-          await writable.close();
+          try {
+            await writable.write(blob);
+            await writable.close();
+          } catch (error) {
+            try { await writable.abort(); } catch { /* 保留写入错误 */ }
+            throw error;
+          }
         },
       };
     } catch (error) {

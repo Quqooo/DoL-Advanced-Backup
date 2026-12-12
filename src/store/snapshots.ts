@@ -223,12 +223,39 @@ export function repairSnapshotMeta(
 
 /** 批量清理；不给 kind 就全清。返回删掉的条数 */
 export async function clearSnapshots(kind?: 'auto' | 'manual'): Promise<number> {
-  const rows = await listSnapshots();
-  const drop = kind ? rows.filter(row => row.kind === kind) : rows;
-  for (const row of drop) {
-    if (row.id !== undefined) await deleteSnapshot(row.id);
+  const db = await openSnapshots();
+  try {
+    return await new Promise<number>((resolve, reject) => {
+      const tx = db.transaction([SNAP_META_STORE, SNAP_PAYLOAD_STORE], 'readwrite');
+      const meta = tx.objectStore(SNAP_META_STORE);
+      const payload = tx.objectStore(SNAP_PAYLOAD_STORE);
+      let count = 0;
+      tx.oncomplete = () => resolve(count);
+      tx.onabort = () => reject(tx.error ?? messageError('snapshotDeleteFailed'));
+      const rows = meta.getAll();
+      rows.onsuccess = () => {
+        try {
+          if (!kind) {
+            count = rows.result.length;
+            meta.clear();
+            payload.clear();
+            return;
+          }
+          for (const row of rows.result) {
+            if (row.kind !== kind || row.id === undefined) continue;
+            meta.delete(row.id);
+            payload.delete(row.id);
+            count++;
+          }
+        } catch (error) {
+          tx.abort();
+          reject(error);
+        }
+      };
+    });
+  } finally {
+    db.close();
   }
-  return drop.length;
 }
 
 export async function deleteSnapshot(id: number): Promise<void> {

@@ -110,7 +110,7 @@ async function ensureRoom(bytes: number): Promise<void> {
   if (free >= bytes + MIN_FREE) return;
   throw messageError(
     'snapshotNoSpace',
-    Math.ceil(bytes / 1048576),
+    Math.ceil((bytes + MIN_FREE) / 1048576),
     Math.max(0, Math.floor(free / 1048576)),
   );
 }
@@ -164,7 +164,10 @@ export async function createSnapshot(input: CreateSnapshotInput): Promise<Snapsh
   });
   input.onProgress?.({ phase: 'write', ratio: PACK_END, waiting: true });
   throwIfAborted(input.signal);
-  const id = await putSnapshot(meta, result.blob, input.signal);
+  const id = await putSnapshot(meta, result.blob, input.signal).catch(error => {
+    if (error?.name === 'QuotaExceededError') throw messageError('snapshotQuota');
+    throw error;
+  });
   input.onProgress?.({ phase: 'write', ratio: 1 });
   return { ...meta, id };
 }

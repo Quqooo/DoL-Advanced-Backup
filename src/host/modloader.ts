@@ -95,11 +95,11 @@ export async function removeModLocal(name: string): Promise<boolean> {
 }
 
 export async function overwriteOrder(list: string[]): Promise<boolean> {
-  return (await call('overwriteModIndexDBModList', list)) !== null;
+  return accepted('overwriteModIndexDBModList', list);
 }
 
 export async function overwriteHidden(list: string[]): Promise<boolean> {
-  return (await call('overwriteModIndexDBHiddenModList', list)) !== null;
+  return accepted('overwriteModIndexDBHiddenModList', list);
 }
 
 /** 内嵌 HTML 的模组包（base64），只读 */

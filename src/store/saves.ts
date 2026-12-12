@@ -70,14 +70,15 @@ export async function listSaveSlots(): Promise<number[]> {
 }
 
 /** 导出只搬运勾选的槽；两仓的请求在同一只读事务里排入。 */
-export async function readSaveSlots(slots: ReadonlySet<number>): Promise<{ saves: SaveRecord[]; details: DetailRecord[] }> {
-  if (slots.size === 0) return { saves: [], details: [] };
+export async function readSaveSlots(slots?: ReadonlySet<number>): Promise<{ saves: SaveRecord[]; details: DetailRecord[] }> {
+  if (slots?.size === 0) return { saves: [], details: [] };
   const db = await openDb(gameDbName());
   if (!db) return { saves: [], details: [] };
   try {
     const tx = db.transaction([SAVE_STORE, DETAIL_STORE], 'readonly');
     const read = (name: string): Promise<unknown[]> => {
       const store = tx.objectStore(name);
+      if (!slots) return request(store.getAll());
       return Promise.all([...slots].map(slot => request(store.get(slot))));
     };
     const [saves, details] = await Promise.all([read(SAVE_STORE), read(DETAIL_STORE)]);
