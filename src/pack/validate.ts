@@ -336,7 +336,7 @@ export function validateEncoded(value: unknown, resolve: BlobResolver, basePath 
           if (typeof spec.value !== 'string') return shape(path);
         } else if (spec.type === 'Boolean') {
           if (typeof spec.value !== 'boolean') return shape(path);
-        } else if (typeof spec.value !== 'string' || !/^-?\d+$/.test(spec.value)) {
+        } else if (!validBigInt(spec.value)) {
           return shape(path);
         }
         return register(id, { type: spec.type }, path);

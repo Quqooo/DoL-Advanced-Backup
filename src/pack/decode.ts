@@ -603,7 +603,7 @@ function createV2(resolve: BlobResolver): Decoder {
         if (typeof spec.value !== 'boolean') return shape(path);
         boxed = Object(spec.value);
       } else {
-        if (typeof spec.value !== 'string' || !/^-?\d+$/.test(spec.value)) return shape(path);
+        if (!validBigInt(spec.value)) return shape(path);
         boxed = Object(BigInt(spec.value));
       }
       register(id, boxed, path);

@@ -193,7 +193,7 @@ export type EntryDecoder = (data: Uint8Array, method: ZipMethod, size: number) =
 
 /**
  * 只取一个条目：读中央目录定位到本地头，避免为了一个文件解整包。
- * 不给 `decode` 时只认 STORE 与 deflate；原生不可用时由 `tryInflateRaw` 退回 fflate。
+ * 不给 `decode` 时只认 STORE 与 deflate；原生不可用时由 `tryInflateRawBounded` 退回 fflate。
  */
 export async function readZipEntry(
   bytes: Uint8Array,
@@ -348,6 +348,10 @@ export async function openZip(source: ZipSource, limits?: ZipDirectoryLimits): P
       if (!entry) return null;
       if (limits && entry.size > limits.output) throw new ZipBudgetExceeded(name, 'declared', limits.output);
       if (limits && entry.comp > limits.input) throw new ZipBudgetExceeded(name, 'compressed', limits.input);
+      if (entry.method === 0 && entry.comp !== entry.size) {
+        if (limits && entry.comp > entry.size) throw new ZipBudgetExceeded(name, 'actual', entry.size);
+        throw new ZipEntryCorrupt(name);
+      }
       if (entry.localOffset + LOCAL_SIZE > centralStart) return null;
       // Blob 的尾部已经读入，命中时直接解析。交给解码器的字节仍须独立。
       const offset = entry.localOffset - tailStart;
@@ -362,9 +366,6 @@ export async function openZip(source: ZipSource, limits?: ZipDirectoryLimits): P
         ? tail.slice(from - tailStart, from - tailStart + entry.comp)
         : await source.read(from, from + entry.comp);
       if (raw.byteLength !== entry.comp) return null;
-      if (limits && entry.method === 0 && raw.byteLength > entry.size) {
-        throw new ZipBudgetExceeded(name, 'actual', entry.size);
-      }
       const owned = entry.method === 0 ? detach(raw, source.owns) : raw;
       let decoded: Uint8Array | null;
       try {

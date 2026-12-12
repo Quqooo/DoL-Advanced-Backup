@@ -66,7 +66,7 @@ export class DecodeOutputLimit extends Error {
 const BOUNDED_FEED = 1024;
 
 /**
- * 小条目只分配声明大小的目的缓冲，逐块拷入，超出时立即取消/停止。
+ * 小条目按声明长度分配，大条目逐步扩容，超出声明时立即停止。
  * fflate 的 inflateSync({ out }) 会截断结果，因此不能用它判定实际长度。
  */
 export async function tryInflateRawBounded(data: Uint8Array, limit: number, onRead?: (bytes: number) => void): Promise<Uint8Array | null> {

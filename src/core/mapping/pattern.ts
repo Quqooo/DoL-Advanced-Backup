@@ -70,14 +70,15 @@ export function patternIssue(source: string): string | null {
   if (source.length > MAX_PATTERN_SOURCE) return 'patternTooLong';
   let inClass = false;
   let repeated = false;
-  let optional = 0;
+  let choices = 0;
   for (let i = 0; i < source.length; i++) {
     const ch = source[i];
     if (ch === '\\') { i++; continue; }
     if (inClass) { if (ch === ']') inClass = false; continue; }
     if (ch === '[') { inClass = true; continue; }
     if (ch === '(' && source[i + 1] === '?') i++;
-    if (ch === '?' && ++optional > 8) return 'patternNested';
+    // 多个独立分支或可选项即使没有外层量词，也能组合出大量回溯路径。
+    if ((ch === '?' || ch === '|') && ++choices > 8) return 'patternNested';
     if (ch !== '*' && ch !== '+' && !(ch === '{' && /^\{\d+(?:,\d*)?\}/.test(source.slice(i)))) continue;
     if (repeated || source[i - 1] === ')') return 'patternNested';
     repeated = true;

@@ -239,7 +239,7 @@ function encodeNode(value: unknown, blobs: BlobTable, ctx: Context, path: string
   if (typeof value === 'boolean') return value;
   if (typeof value === 'bigint') {
     const text = value.toString();
-    if (!validBigInt(text)) throw messageError('valueNodeLimit', path);
+    if (!validBigInt(text)) throw messageError('bigIntTooLong', path);
     return { [BIGINT]: text };
   }
   if (typeof value !== 'object') return unsupported(typeof value === 'function' ? 'Function' : 'Symbol', path);
@@ -360,6 +360,7 @@ function encodeNode(value: unknown, blobs: BlobTable, ctx: Context, path: string
         : shape.type === 'Number'
           ? encodeNumber(raw as number)
           : raw;
+      if (shape.type === 'BigInt' && !validBigInt(encoded)) throw messageError('bigIntTooLong', path);
       return withId({ [BOXED]: { type: shape.type, value: encoded } }, id);
     }
     case 'map': {

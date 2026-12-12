@@ -1,4 +1,5 @@
 import { parseJson } from './json';
+
 /**
  * 旧式存档本体（localStorage 的 `degrees-of-lewdity.saves`）里有没有可备份的存档。
  *
@@ -14,7 +15,7 @@ export function legacyHasSave(raw: string | null): boolean {
   if (raw === null) return false;
   let value: unknown;
   try {
-    // 游戏写入的键：解析跟着宿主走，2.37 起的 revive 标记按原类型还原
+    // 只判断槽位是否为空，不执行宿主的类型复活逻辑。
     value = parseJson(raw);
   } catch {
     return true;

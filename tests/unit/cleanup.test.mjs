@@ -180,8 +180,10 @@ const renamed = fakeIdb({ abHostSave: { saves: 0 }, abHostMod: { data: 0 }, abDr
 addPendingDrop(['abHostSave', 'abHostMod', 'abDropDb']);
 const gameReady = dropPendingEmptyDbs();
 eq('宿主占位名期间不删库', renamed.log.deleted, []);
+addPendingDrop(['later']);
 window.idb.dbName = 'abHostSave';
 await gameReady;
+eq('清理期间新增的库名留到下次处理', readPendingDrop(), ['later']);
 eq('旧标记中的动态宿主库保留，普通空库能清理', renamed.log.deleted, ['abDropDb']);
 
 // 快照库是本模组自己的库：归属判据永远拦它，能进标记只可能是关掉了「保留本模组」

@@ -9,6 +9,6 @@ export const LOCAL_SIZE = 30;
 export const CENTRAL_SIZE = 46;
 export const EOCD_SIZE = 22;
 
-/** 长度字段是 uint32、条目数是 uint16，这里没有实现 zip64 */
+/** 保留 uint32 和 uint16 全 1 的 ZIP64 哨兵值 */
 export const MAX_UINT32 = 0xfffffffe;
 export const MAX_ENTRIES = 0xfffe;
