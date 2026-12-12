@@ -25,6 +25,10 @@ function asMessage(error: unknown): MessageError | null {
 }
 
 export function describeError(error: unknown, strings: Strings = t()): string {
+  if (error instanceof Error && error.name === 'QuotaExceededError') {
+    const hint = strings.errors['snapshotQuota'];
+    if (typeof hint === 'string') return hint;
+  }
   const message = asMessage(error);
   if (!message) return messageOf(error);
   const render = strings.errors[message.id];

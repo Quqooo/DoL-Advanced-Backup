@@ -63,3 +63,6 @@ check('嵌套消息展开一层', nested.includes('没有可快照的数据') &&
 eq('普通异常原样显示', describeError(new Error('boom')), 'boom');
 eq('认不出的 id 退回键名', describeError(message('noSuchKey')), 'noSuchKey');
 eq('非异常按 String()', describeError('plain'), 'plain');
+
+const quota = new DOMException('Quota exceeded', 'QuotaExceededError');
+check('自动快照保留配额异常且提示释放空间', describeError(message('importSnapshotFailed', quota), zh).includes('释放空间'));

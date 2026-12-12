@@ -164,10 +164,7 @@ export async function createSnapshot(input: CreateSnapshotInput): Promise<Snapsh
   });
   input.onProgress?.({ phase: 'write', ratio: PACK_END, waiting: true });
   throwIfAborted(input.signal);
-  const id = await putSnapshot(meta, result.blob, input.signal).catch(error => {
-    if (error?.name === 'QuotaExceededError') throw messageError('snapshotQuota');
-    throw error;
-  });
+  const id = await putSnapshot(meta, result.blob, input.signal);
   input.onProgress?.({ phase: 'write', ratio: 1 });
   return { ...meta, id };
 }
