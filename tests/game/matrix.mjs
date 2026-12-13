@@ -1,3 +1,4 @@
+import { matrixResult } from './matrix-result.mjs';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, open, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -52,13 +53,10 @@ for (const rename of modes) {
       await out.close();
     }
     const content = await readFile(log, 'utf8');
-    const summary = content.match(/^# 回归完成：(.+)$/m);
-    const ok = result.code === 0 && Boolean(summary);
+    const { ok, summary, details } = matrixResult(content, result.code);
     if (!ok) failures++;
-    console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${summary ? ` · ${summary[1]}` : ` · ${result.signal ?? result.code}`}`);
-    for (const line of content.split(/\r?\n/).filter(line => /^# \[(?:SKIP|FAIL)\]/.test(line))) {
-      console.log(`  ${line.slice(2)}`);
-    }
+    console.log(`${ok ? 'PASS' : 'FAIL'} ${label}${summary ? ` · ${summary}` : ` · ${result.signal ?? result.code}`}`);
+    for (const line of details) console.log(`  ${line}`);
   }
 }
 
