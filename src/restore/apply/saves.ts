@@ -1,3 +1,4 @@
+import { isPlainRecord } from '../../core/guards';
 import { slotOfAddr } from '../../core/address';
 import { messageError, throwIfAborted } from '../../core/error';
 import type { Item } from '../../core/item';
@@ -12,9 +13,7 @@ import {
 import { bump, fail, picked, type ApplyState } from './state';
 
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+  return isPlainRecord(value) ? value : null;
 }
 
 export async function applySaves(state: ApplyState): Promise<void> {
@@ -55,7 +54,7 @@ export async function applySaves(state: ApplyState): Promise<void> {
       continue;
     }
     const detailData = detail ? asRecord(createDecoder(state.format, state.resolve).decode(detail.data)) : null;
-    if (detail && (!detailData || Object.getPrototypeOf(detailData) !== Object.prototype)) {
+    if (detail && !detailData) {
       // 有详情但解码结果不是记录：不可当成「缺详情」而删除本机那份。
       fail(state.report, 'saves', item.addr, messageError('saveUndecodable'));
       continue;

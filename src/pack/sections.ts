@@ -26,7 +26,8 @@ import { readIdbModLists } from '../store/mods';
 import { readLegacy, readSaveSlots, type SaveRecord } from '../store/saves';
 import type { BlobTable } from './blob';
 import { encodeValue, collectBlobRefs, compactPackedRefs } from './encode';
-import { assertSupported } from './graph';
+import { isPlainRecord } from '../core/guards';
+import { assertSupported, unsupported } from './graph';
 import type { UnsupportedPolicy } from './types';
 
 /**
@@ -391,18 +392,20 @@ export async function buildSections({ selected, blobs, onSection, onSaves, onPro
   /* ---------- 存档：槽与 details 成对 ---------- */
   if (slots.size > 0 || wantLegacy) {
     const { saves: picked, details } = slots.size > 0 ? await readSaveSlots(slots) : { saves: [], details: [] };
+    const foundSlots = new Set(picked.map(record => record.slot));
     for (const slot of slots) {
-      if (!picked.some(record => record.slot === slot)) throw messageError('packSelectionMissing', String(slot));
+      if (!foundSlots.has(slot)) throw messageError('packSelectionMissing', String(slot));
     }
     /** `delta` 在原始对象上判：编码后它可能被共享成 `$ab:ref`，从结果里认不出来 */
     const encoded: { slot: number; data: unknown; delta: boolean }[] = [];
     for (const record of picked) {
       try {
-        const data = record.data as { delta?: unknown } | null;
+        const data = record.data;
+        if (!isPlainRecord(data)) unsupported('Save record', `saves/${record.slot}`);
         encoded.push({
           slot: record.slot,
           data: await encodeValue(record.data, blobs, `saves/${record.slot}`),
-          delta: Boolean(data && typeof data === 'object' && Array.isArray(data.delta)),
+          delta: Array.isArray(data.delta),
         });
       } catch (error) {
         if (!(await skipUnsupported(error))) throw error;
@@ -418,6 +421,7 @@ export async function buildSections({ selected, blobs, onSection, onSaves, onPro
     for (const record of details) {
       if (!kept.has(record.slot)) continue;
       try {
+        if (!isPlainRecord(record.data)) unsupported('Save details', `saves/${record.slot}/details`);
         detailRows.push({ slot: record.slot, data: await encodeValue(record.data, blobs, `saves/${record.slot}/details`) });
       } catch (error) {
         if (!(await skipUnsupported(error))) throw error;

@@ -1,3 +1,5 @@
+import { isPlainRecord } from '../../core/guards';
+import { legacyHasSave } from '../../core/legacy';
 import { MOD_ORDER_ADDR, nameOfAddr, slotOfAddr } from '../../core/address';
 import { isAbort, messageError, throwIfAborted } from '../../core/error';
 import { verifySectionIndex } from '../plan/sections';
@@ -50,15 +52,20 @@ async function validatePayloads(
   const resolve = (file: string): Uint8Array | null => blobs.get(file) ?? null;
   // v2 走结构校验，不建对象图；v1 仍是宽松解码，旧包里的写法不能被严格规则拒掉
   const format = plan.bundle.manifest.format === 1 ? 1 : 2;
-  const check = (value: unknown, path: string): void => {
-    if (format === 2) validateEncoded(value, resolve, path);
-    else createDecoder(1, resolve).decode(value);
+  const check = (value: unknown, path: string, save = false): void => {
+    const plain = format === 2
+      ? validateEncoded(value, resolve, path) === 'Object'
+      : isPlainRecord(createDecoder(1, resolve).decode(value));
+    if (save && !plain) throw messageError('saveUndecodable');
   };
   const byAddr = new Map(plan.items.map(item => [item.addr, item]));
   const payloads: Item[] = [];
   for (const addr of selected) {
     const item = byAddr.get(addr);
     if (!item) throw messageError('bundleAddressMismatch');
+    if (item.kind === 'save-legacy' && !legacyHasSave(plan.sections.saves?.legacy?.saves ?? null)) {
+      throw messageError('saveUndecodable');
+    }
     if (item.kind === 'save' || item.kind === 'idb') payloads.push(item);
   }
   const saves = payloads.some(item => item.kind === 'save') ? plan.sections.saves : undefined;
@@ -99,8 +106,8 @@ async function validatePayloads(
       collectBlobRefs(record.data, refs, path);
       if (detail) collectBlobRefs(detail.data, refs, `${path}/details`);
       await loadRefs(refs);
-      check(record.data, path);
-      if (detail) check(detail.data, `${path}/details`);
+      check(record.data, path, true);
+      if (detail) check(detail.data, `${path}/details`, true);
     } else {
       sectionOf ??= await openDbSections(plan);
       throwIfAborted(signal);

@@ -185,6 +185,15 @@ for (const boundary of ['next-db', 'apply']) {
   eq('库读取期间取消则不再加载任何引用块', [error?.name, run.blockReads, log.transactions], ['AbortError', [], []]);
 }
 
+{
+  const { plan, data } = dbFixture([], new Map());
+  plan.bundle.manifest.index.legacy = true;
+  plan.items = [{ addr: 'save:legacy', kind: 'save-legacy', group: 'saves/legacy' }];
+  plan.sections = { saves: { saves: [], details: [], legacy: { saves: '{"slots":[null]}', details: null } } };
+  const { log } = memoryIdb(data);
+  const error = await rejection(() => applyPlan({ plan, selected: new Set(['save:legacy']) }));
+  eq('旧存档空壳不能覆盖本机存档', [error?.id, log.enumerations], ['saveUndecodable', 0]);
+}
 const row = (slot, title) => ({ slot, data: { title } });
 function saveFixture(mode, { saves = [row(1, 'new')], details = [], previousSaves = [row(1, 'old')], failDetailDelete } = {}) {
   const game = { saves: new Map(previousSaves.map(record => [record.slot, record])), details: new Map([1, 2].map(slot => [slot, row(slot, 'old-detail')])) };
@@ -205,8 +214,9 @@ for (const mode of ['overwrite', 'clean']) {
 }
 for (const data of [null, [], { '$ab:date': '2026-11-20T00:00:00Z' }]) {
   const f = saveFixture('overwrite', { details: [{ slot: 1, data }] });
-  const outcome = await f.apply();
-  eq('存在但不是有效详情记录则报告失败', outcome.failures.map(failure => [failure.item, failure.error.id]), [[saveAddr(1), 'saveUndecodable']]);
+  eq('无效详情在预检阶段拒绝', (await rejection(f.apply))?.id, 'saveUndecodable');
+  const invalid = saveFixture('clean', { saves: [row(2, 'valid'), { slot: 1, data }] });
+  eq('无效存档本体在预检阶段拒绝整批', [(await rejection(invalid.apply))?.id, invalid.log.enumerations], ['saveUndecodable', 0]);
   eq('无效详情不删除旧详情也不覆盖存档', [f.game.saves.get(1), f.game.details.get(1), f.log.transactions], [row(1, 'old'), row(1, 'old-detail'), []]);
 }
 {

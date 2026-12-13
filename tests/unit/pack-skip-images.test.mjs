@@ -74,6 +74,12 @@ async function build(selected) {
   return { built, sections, packed: await blobs.packed() };
 }
 
+state.saves = [{ slot: 1, data: new Date() }, { slot: 2, data: { image: FIRST } }];
+state.details = [{ slot: 2, data: [] }];
+const malformed = await build(['save:idb/1', 'save:idb/2']);
+eq('存档或详情根值异常时整槽跳过并保护原地址', malformed.built.skipped, ['save:idb/1', 'save:idb/2']);
+eq('异常槽位不留下图片块', malformed.packed, null);
+
 /* ---------- 没有跳过：两张图按出现顺序拼进 images.bin ---------- */
 state.saves = [
   { slot: 1, data: { image: FIRST } },

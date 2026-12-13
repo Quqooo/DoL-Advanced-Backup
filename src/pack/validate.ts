@@ -48,7 +48,7 @@ interface Checked {
 }
 
 /** 写入前核对解码判据；只保留引用类型和缓冲长度，不复制二进制或构造完整对象图。 */
-export function validateEncoded(value: unknown, resolve: BlobResolver, basePath = ''): void {
+export function validateEncoded(value: unknown, resolve: BlobResolver, basePath = ''): string {
   const defs = new Map<number, Checked>();
   let nodes = 0;
 
@@ -386,5 +386,5 @@ export function validateEncoded(value: unknown, resolve: BlobResolver, basePath 
     }
   };
 
-  walk(value, basePath, 0);
+  return walk(value, basePath, 0).type;
 }

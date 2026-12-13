@@ -12,7 +12,7 @@ import { parseJson } from './json';
  * 可疑数据应保留在列表里，不隐藏可能仍可恢复的存档。
  */
 export function legacyHasSave(raw: string | null): boolean {
-  if (raw === null) return false;
+  if (raw === null || raw.trim() === '') return false;
   let value: unknown;
   try {
     // 只判断槽位是否为空，不执行宿主的类型复活逻辑。

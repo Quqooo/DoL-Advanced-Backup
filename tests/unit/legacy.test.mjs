@@ -8,6 +8,7 @@ const EMPTY = JSON.stringify({ id: 'degrees-of-lewdity', autosave: null, slots: 
 const ONE = JSON.stringify({ id: 'degrees-of-lewdity', autosave: null, slots: [null, 'save-string', null] });
 const AUTO = JSON.stringify({ id: 'degrees-of-lewdity', autosave: 'save-string', slots: [] });
 
+eq('空白字符串没有旧存档', legacyHasSave('  '), false);
 eq('没有这个键', legacyHasSave(null), false);
 eq('空容器（游戏补的列表元信息）', legacyHasSave(EMPTY), false);
 eq('只有自动存档', legacyHasSave(AUTO), true);
