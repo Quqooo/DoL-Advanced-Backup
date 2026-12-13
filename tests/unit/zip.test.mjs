@@ -330,12 +330,20 @@ try {
 eq('改坏载荷后按需切片读取报坏条目', corrupt?.name, 'ZipEntryCorrupt');
 eq('坏条目带上条目名', corrupt?.entryName, 'keys.json');
 
-// 同一份来源读两次：第一次验过就不再重算，结果仍一致
+// 重读同一条目时仍须确认内容没有变化。
 const intactZip = await openZip(bytesSource(intact));
 const firstRead = await intactZip.read('keys.json', decode);
 const secondRead = await intactZip.read('keys.json', decode);
 eq('完好载荷读得出内容', decoder.decode(firstRead), '{"v":"A"}');
 eq('第二次读取结果相同', decoder.decode(secondRead), '{"v":"A"}');
+
+intact[centralStart - 1] ^= 1;
+eq('首次读取后来源改变，二次读取拒绝', await intactZip.read('keys.json', decode).catch(error => error.name), 'ZipEntryCorrupt');
+const buffered = Buffer.from(tampered);
+buffered[centralStart - 1] ^= 1;
+const detached = await readZipEntry(buffered, 'keys.json');
+detached[0] ^= 1;
+eq('Buffer 上的 STORE 返回值不共享整包字节', decoder.decode(await readZipEntry(buffered, 'keys.json')), '{"v":"A"}');
 
 // 长度不符同样拒绝：CRC 只覆盖内容，截断的空载荷 CRC 恰好也是 0
 const shortEntry = zipBytes([{ name: 'empty.bin', data: new Uint8Array(0), method: 0 }]);

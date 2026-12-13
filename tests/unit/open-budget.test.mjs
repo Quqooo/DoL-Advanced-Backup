@@ -112,6 +112,11 @@ eq('ModPack inner ZIP opens with original budgets', (await openBundle(new Blob([
 eq('ModPack metadata budget before reading BSON', await classify(openBundle(new Blob([wrapped]), { containerMetadataBytes: 16 })), 'containerMetadataBytes');
 
 for (const method of [0, 8]) {
+  const container = handle([await entry(SELF_PACK_INNER, packed, method)]);
+  eq('inner ZIP from raw handle ' + method, (await bundleOfZip(container)).manifest.format, 3);
+  eq('inner ZIP avoids opaque extraction ' + method, container.readCount(), 0);
+  container.files[SELF_PACK_INNER]._data.uncompressedSize--;
+  eq('inner ZIP checks size ' + method, await classify(bundleOfZip(container)), method === 0 ? 'bundleCrcMismatch' : 'actual');
   const compatible = await Promise.all(entries.map(item => entry(item.name, item.plain, method)));
   const zip = await JSZip.loadAsync(zipBytes(compatible));
   for (const name of ['manifest.json', 'mapping.json']) zip.files[name].async = async () => { throw new Error('opaque read'); };

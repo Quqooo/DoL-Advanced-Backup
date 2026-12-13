@@ -71,6 +71,13 @@ for (const file of Object.values(signedZip.files)) {
 const signed = await bundleOfZip(signedZip);
 eq('有符号 CRC 的句柄仍能读分区', (await signed.readJson('keys.json')).items[0].a, 'ls:probe');
 
+const changed = files['keys.json'].slice();
+changed[1] ^= 1;
+signedZip.files['keys.json'].async = async () => changed;
+eq('重读句柄时拦截内容变化', await idOf(signed.read('keys.json')), 'verify:bundleCrcMismatch');
+signedZip.files['keys.json']._data.crc32 = crc32(changed);
+eq('重读句柄时拦截连同元数据一起替换的条目', await idOf(signed.read('keys.json')), 'verify:bundleCrcMismatch');
+
 // 清单错误码：app / format / newer / shape 各报各的，不再一律「不是本模组生成的包」
 eq('app 不符报 bundleApp', await idOf(bundleOfZip(zipOf(manifestOf({ app: 'Other' })))), 'manifest:bundleApp');
 eq('更高格式报 bundleNewer', await idOf(bundleOfZip(zipOf(manifestOf({ format: 4 })))), 'manifest:bundleNewer');

@@ -149,7 +149,7 @@ function dataStartOf(head: DataView): number {
  * 复制是 memcpy，整包所有 STORE 条目加起来也只要几十毫秒。
  */
 function detach(data: Uint8Array, owned: boolean): Uint8Array {
-  return owned ? data : data.slice();
+  return owned ? data : new Uint8Array(data);
 }
 
 /**
@@ -334,12 +334,6 @@ export async function openZip(source: ZipSource, limits?: ZipDirectoryLimits): P
   const central = parseCentral(centralBytes, 0, count);
   if (central.length !== count) return empty;
   const byName = new Map(central.map(entry => [entry.name, entry]));
-  /**
-   * 已经验过的条目。来源在一份 `ZipIndex` 的生命周期内不变（字节缓冲或固定 Blob），
-   * 所以同一个条目读第二次不必重算 CRC——整库分区在恢复时会被读两遍（骨架 + 写入）。
-   */
-  const verified = new Set<string>();
-
   return {
     entries: central.map(({ name, method, comp, size, crc }) => ({ name, method, comp, size, crc })),
     get: name => byName.get(name),
@@ -383,10 +377,8 @@ export async function openZip(source: ZipSource, limits?: ZipDirectoryLimits): P
       // null = 解不开（没有对应解码器、压缩方法不认识）：那是「读不了」，不是「内容坏了」
       if (decoded === null) return null;
       if (limits && decoded.byteLength > entry.size) throw new ZipBudgetExceeded(name, 'actual', entry.size);
-      if (decoded.byteLength !== entry.size || ((limits || !verified.has(name)) && crc32(decoded) !== entry.crc)) {
-        throw new ZipEntryCorrupt(name);
-      }
-      verified.add(name);
+      // 字节来源及调用方提供的解码函数可能变化，不能按文件名复用上次校验结果。
+      if (!verifiedBytes(entry, decoded)) throw new ZipEntryCorrupt(name);
       return decoded;
     },
   };

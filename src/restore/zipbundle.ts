@@ -85,7 +85,7 @@ const extractOpaque = async (file: ZipEntryLike, path: string): Promise<Uint8Arr
 /** 也供自恢复同源验证使用；不能为哈希而绕开必读条目的预算。 */
 export async function readHandleEntry(
   file: ZipEntryLike, path: string, limits: OpenBundleLimits,
-  { verified = false, allowOpaqueFallback = false } = {},
+  { allowOpaqueFallback = false } = {},
 ): Promise<Uint8Array> {
   const meta = metaOf(file);
   const opening = openingEntryLimits(path, limits);
@@ -110,11 +110,11 @@ export async function readHandleEntry(
       bytes = await extractOpaque(file, path);
     }
     if (bytes.byteLength > size) throw new BundleBudgetExceeded(path, 'actual', size);
-    if (raw?.method === 0) bytes = bytes.slice(); // 不把 JSZip 整包的缓冲交出去
+    if (raw?.method === 0) bytes = new Uint8Array(bytes); // 不把 JSZip 整包的缓冲交出去
   } else {
     bytes = await extractOpaque(file, path);
   }
-  if (meta && (bytes.byteLength !== meta.size || ((opening || !verified) && crc32(bytes) !== (meta.crc >>> 0)))) {
+  if (meta && (bytes.byteLength !== meta.size || crc32(bytes) !== (meta.crc >>> 0))) {
     throw new BundleError('verify', 'bundleCrcMismatch', path);
   }
   return bytes;
@@ -131,7 +131,8 @@ export async function bundleOfZip(zip: ZipLike, overrides?: Partial<OpenBundleLi
     // 容器适配器整段交付内层 zip；没有随机读 API。STORE 句柄可直接借用其现有字节，
     // 其余保持旧路径兼容；拿到内层后正常应用开包预算，不能把这里当作整条容器硬上限。
     const raw = compressedOf(file);
-    const inner = raw?.method === 0 ? raw.bytes : await extractOpaque(file, SELF_PACK_INNER);
+    if (raw?.method !== 0) return openBundle(await readHandleEntry(file, SELF_PACK_INNER, limits), limits);
+    const inner = raw.bytes;
     const meta = metaOf(file);
     if (meta && (inner.byteLength !== meta.size || crc32(inner) !== (meta.crc >>> 0))) {
       throw new BundleError('verify', 'bundleCrcMismatch', SELF_PACK_INNER);
@@ -139,14 +140,18 @@ export async function bundleOfZip(zip: ZipLike, overrides?: Partial<OpenBundleLi
     return openBundle(inner, limits);
   }
 
-  const verified = new Set<string>();
+  const expected = new Map<string, ZipEntryMeta>();
   let idbBytes: Uint8Array | null = null;
   const read = async (path: string): Promise<Uint8Array> => {
     if (path === 'idb.json' && idbBytes) return idbBytes;
     const file = fileOf(path);
     if (!file || file.dir) throw new BundleError('entry', 'bundleMissingEntry', path);
-    const bytes = await readHandleEntry(file, path, limits, { verified: verified.has(path) });
-    verified.add(path);
+    const original = expected.get(path);
+    const current = metaOf(file);
+    if (original && (!current || original.size !== current.size || original.crc !== current.crc)) {
+      throw new BundleError('verify', 'bundleCrcMismatch', path);
+    }
+    const bytes = await readHandleEntry(file, path, limits);
     if (path === 'idb.json') idbBytes = bytes;
     return bytes;
   };
@@ -154,7 +159,9 @@ export async function bundleOfZip(zip: ZipLike, overrides?: Partial<OpenBundleLi
   const manifest = parseBundleManifest(await read('manifest.json'), limits);
   const complete = verifyEntries(manifest, path => {
     const file = fileOf(path);
-    return file && !file.dir ? metaOf(file) : undefined;
+    const meta = file && !file.dir ? metaOf(file) : undefined;
+    if (meta) expected.set(path, meta);
+    return meta;
   });
   if (!complete) throw new ZipBundleUnreadable('entry metadata');
   // mapping.json 元数据不足不应触发无界 async()；让它像损坏的可选映射一样不参与分组。
