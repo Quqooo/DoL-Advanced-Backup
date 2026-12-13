@@ -83,6 +83,9 @@ eq('共用切片入口只解析指定库', (await sliced('b')).name, 'b');
 let mismatchRejected = false;
 try { await sliced('unknown'); } catch { mismatchRejected = true; }
 check('切片库名不在骨架直接拒绝', mismatchRejected);
+const refreshed = await openDbSections(slicePlan);
+eq('同一预览包重新提供字节时不沿用上轮整库切片', reads.filter(file => file === 'idb.json').length, 2);
+eq('刷新后仍能读取原库', (await refreshed('a')).name, 'a');
 reads.length = 0;
 let preflightRejected = false;
 let enumerated = 0;

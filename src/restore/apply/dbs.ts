@@ -114,32 +114,21 @@ interface IdbSource {
   ranges: JsonRange[];
 }
 
-/**
- * 同一份计划只解压 `idb.json` 一次。
- *
- * 预检与写入都要按库切片；`Bundle.read` 没有缓存，不在这里留住就会把上百 MB 的分区
- * 解两遍（再加上建骨架那次，共三次）。
- */
-const idbSources = new WeakMap<RestorePlan['bundle'], Promise<IdbSource | null>>();
-
-async function idbSourceOf(plan: RestorePlan): Promise<IdbSource | null> {
-  let cached = idbSources.get(plan.bundle);
-  if (!cached) {
-    cached = openIdbSource(plan.bundle);
-    idbSources.set(plan.bundle, cached);
-    void cached.catch(() => idbSources.delete(plan.bundle));
-  }
-  return await cached;
-}
+/** 字节由 Bundle 在一次恢复内缓存。切片表跟随字节释放，不能让预览包继续持有旧分区。 */
+const idbRanges = new WeakMap<Uint8Array, JsonRange[]>();
 
 async function openIdbSource(bundle: RestorePlan['bundle']): Promise<IdbSource | null> {
   const section = sectionDirectory(bundle.manifest).singles.get('idb');
   if (!section) return null;
   const bytes = await bundle.read(section.file);
+  const cached = idbRanges.get(bytes);
+  if (cached) return { bytes, ranges: cached };
   // 只查找起点：整个分区的绝大部分都在这个数组里，为了定位它先遍历一次没有收益
   const dbsStart = findValueStart(bytes, jsonRange(bytes), 'dbs');
   if (dbsStart === null) return null;
-  return { bytes, ranges: splitElements(bytes, { start: dbsStart, end: bytes.length }) };
+  const ranges = splitElements(bytes, { start: dbsStart, end: bytes.length });
+  idbRanges.set(bytes, ranges);
+  return { bytes, ranges };
 }
 
 /** 库名必须与地址一致、仓名不得重复：包被改过时后面的写入会落到错误的库上 */
@@ -193,7 +182,7 @@ export async function openDbSections(plan: RestorePlan): Promise<(name: string, 
   }
   const skeleton = plan.sections.idb?.dbs ?? [];
   const order = new Map(skeleton.map((db, index) => [db.name, index]));
-  const source = await idbSourceOf(plan);
+  const source = await openIdbSource(plan.bundle);
   if (!source || source.ranges.length !== skeleton.length) throw messageError('bundleAddressMismatch');
   return async name => {
     const index = order.get(name);
