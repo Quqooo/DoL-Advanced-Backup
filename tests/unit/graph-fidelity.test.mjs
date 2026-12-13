@@ -196,8 +196,8 @@ test('不支持的整库与槽位进入 partial 清单，镜像实际候选不�
     ...(skipType ? [['typed', db(new globalThis.Float16Array([2]), () => opensClosed++)]] : []),
   ]);
   globalThis.__fidelitySaves = {
-    saves: [{ slot: 1, data: 'with bad details' }, { slot: 2, data: 'kept' }],
-    details: [{ slot: 1, data: bad }, { slot: 2, data: { title: 'kept' } }],
+    saves: [{ slot: 1, data: { history: [] } }, { slot: 2, data: { history: [] } }],
+    details: [{ slot: 1, data: { nested: bad } }, { slot: 2, data: { title: 'kept' } }],
   };
 
   const rejectedChunks = [];
@@ -213,7 +213,7 @@ test('不支持的整库与槽位进入 partial 清单，镜像实际候选不�
   const confirmed = [];
   const bundle = await packageWith([goodDb, badDb, slot, validSlot, ...(skipType ? [typedDb] : [])],
     error => { confirmed.push(error.params); return 'skip'; });
-  assert.deepEqual(confirmed, [['Array property', 'saves/1/details/extra']]);
+  assert.deepEqual(confirmed, [['Array property', 'saves/1/details/nested/extra']]);
   assert.equal(opensClosed, skipType ? 6 : 3);
   assert.equal(bundle.manifest.format, 3);
   assert.equal(bundle.manifest.options.partial, true);
