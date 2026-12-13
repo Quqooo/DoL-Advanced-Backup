@@ -237,3 +237,37 @@ storageTest('补缺不会写入枚举后才出现的同版本库', async page =>
   assert.deepEqual(result.race, result.normal);
   assert.deepEqual(result.after, result.before);
 });
+
+storageTest('整库预检按浏览器主键语义拒绝等值复合键、日期和二进制键', async page => {
+  const results = await page.evaluate(async () => {
+    const { useGameDb, applyPlan, databaseState } = await import('/storage.mjs');
+    useGameDb('game');
+    window.modUtils = { version: '2.20.0' };
+    const date = { '$ab:date': '2026-12-13T00:00:00Z' };
+    const binary = { '$ab:buffer': true, '$ab:blob': 'data/key' };
+    const outcomes = [];
+    for (const keys of [[[1], [2], [1]], [date, date], [binary, binary], [null], [0, { '$ab:num': '-0' }], [1, '1', date, binary, [1]]]) {
+      const records = keys.map((key, value) => ({ key, value }));
+      const db = { name: 'probe', version: 1, stores: [{ name: 's', records }] };
+      const bundle = {
+        manifest: {
+          format: 3, options: { compression: 'none' },
+          sections: [{ id: 'idb', db: 'probe', file: 'db.json', records: records.length }],
+          blobs: [{ file: 'data/key', bytes: 1 }],
+          index: { keys: [], saves: [], legacy: false, dbs: [{ name: 'probe' }] },
+        },
+        has: () => true,
+        read: async () => new Uint8Array([1]),
+        readJson: async () => structuredClone(db),
+      };
+      const plan = { bundle, mode: 'overwrite', warnings: [], sections: {}, loadSections: async () => ({}),
+        items: [{ kind: 'idb', addr: 'idb:probe', group: 'other' }], local: [], protected: new Set() };
+      let snapshots = 0;
+      const result = await applyPlan({ plan, selected: new Set(['idb:probe']), onBeforeWrite: async () => { snapshots++; } })
+        .then(report => report.failures.length ? 'failed' : 'ok', error => error.id);
+      outcomes.push([result, snapshots, (await databaseState('probe'))?.stores[0].keys.length ?? 0]);
+    }
+    return outcomes;
+  });
+  assert.deepEqual(results, [...Array(5).fill(['dbRecordKeyMismatch', 0, 0]), ['ok', 1, 5]]);
+});

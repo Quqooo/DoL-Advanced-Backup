@@ -59,3 +59,5 @@ export async function databaseState(name) {
     database.close();
   }
 }
+export { applyPlan } from '../../src/restore/apply/index.ts';
+export { useGameDb } from '../../src/store/db-identity.ts';
