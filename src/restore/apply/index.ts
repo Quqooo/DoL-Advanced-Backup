@@ -18,8 +18,7 @@ import type { DbSection, RestorePlan, RestoreReport } from '../types';
 import { assertSelectedDbTargets } from '../db-targets';
 import { applyDbs, openDbSections } from './dbs';
 import { applyKeys } from './keys';
-import { modAddrOf } from '../plan/items';
-import { applyMods, readVerifiedMod, reconcileModOrder } from './mods';
+import { applyMods, reconcileModOrder } from './mods';
 import { applyLegacy, applySaves } from './saves';
 import { categoriesOf, fail, warn, type ApplyInput, type ApplyState } from './state';
 
@@ -67,11 +66,8 @@ async function validatePayloads(
     if (item.kind === 'save-legacy' && !legacyHasSave(plan.sections.saves?.legacy?.saves ?? null)) {
       throw messageError('saveUndecodable');
     }
-    if (item.kind === 'save' || item.kind === 'idb' || item.kind === 'mod') payloads.push(item);
+    if (item.kind === 'save' || item.kind === 'idb') payloads.push(item);
   }
-  const mods = payloads.some(item => item.kind === 'mod')
-    ? new Map(plan.bundle.manifest.mods.items.map(entry => [modAddrOf(entry), entry]))
-    : undefined;
   const saves = payloads.some(item => item.kind === 'save') ? plan.sections.saves : undefined;
   const saveBySlot = new Map(saves?.saves.map(record => [record.slot, record]));
   const detailBySlot = new Map(saves?.details.map(record => [record.slot, record]));
@@ -100,12 +96,7 @@ async function validatePayloads(
     update(0, true);
     throwIfAborted(signal);
     const refs = new Set<string>();
-    if (item.kind === 'mod') {
-      // 逐份验证后释放。实际安装重新读包并验哈希，避免长期保留所有模组字节。
-      const entry = mods?.get(addr);
-      if (!entry) throw messageError('bundleAddressMismatch');
-      await readVerifiedMod(bundle, entry, signal);
-    } else if (item.kind === 'save') {
+    if (item.kind === 'save') {
       const slot = slotOfAddr(addr);
       if (slot === null) throw messageError('bundleAddressMismatch');
       const record = saveBySlot.get(slot);

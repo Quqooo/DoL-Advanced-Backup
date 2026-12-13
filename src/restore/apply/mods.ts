@@ -43,7 +43,7 @@ function listTarget(mode: RestoreMode, local: readonly string[], packed: readonl
   return mode === 'clean' || mode === 'overwrite' ? [...new Set(packed)] : union(local, packed);
 }
 
-export async function readVerifiedMod(bundle: Bundle, entry: ManifestModItem, signal?: AbortSignal): Promise<Uint8Array> {
+async function readVerifiedMod(bundle: Bundle, entry: ManifestModItem, signal?: AbortSignal): Promise<Uint8Array> {
   const bytes = await bundle.read(entry.file);
   throwIfAborted(signal);
   if (bytes.length !== entry.bytes || (await sha256Hex(bytes)) !== entry.sha256) {
@@ -74,6 +74,7 @@ async function installPicked(state: ApplyState): Promise<ModEnv> {
   const existing = new Set([...localNames.idb, ...localNames.local]);
   const bundled = new Set(localNames.readonly);
   const installed: string[] = [];
+  const failed = new Set<string>();
 
   let seen = 0;
   for (const item of items) {
@@ -105,10 +106,13 @@ async function installPicked(state: ApplyState): Promise<ModEnv> {
       state.report.needsReload = true;
     } catch (error) {
       if (state.signal?.aborted && isAbort(error)) throw error;
+      failed.add(stored);
       fail(state.report, 'mods', stored, error);
     }
   }
 
+  // 更新失败时旧包仍在，不能按未装上的版本改写本机启用状态。
+  if (failed.size) state.droppedMods = new Set([...state.droppedMods, ...failed]);
   return { installed, existing, localLists };
 }
 

@@ -38,7 +38,7 @@ export interface ApplyState {
   /** 本机已有的库名，判「库在就跳过」用 */
   dbNames: Set<string>;
   /**
-   * 镜像可能卸载的模组（含冻结失败的候选）。镜像执行之前保留其原有启用/禁用意图。
+   * 镜像候选与安装失败的模组，保留其原有启用或禁用状态。
    */
   droppedMods: ReadonlySet<string>;
   /**

@@ -146,6 +146,22 @@ await applyMods(makeState({
 }));
 eq('覆盖模式按包内顺序替换', memory.lists.enabled, ['b.mod.zip']);
 
+reset({ enabled: ['a.zip'], hidden: ['b.zip'], hiddenPresent: true }, ['a.zip', 'b.zip', 'unlisted.zip']);
+const failedUpdate = makeState({
+  mode: 'overwrite',
+  selected: ['mod:a.zip', 'mod:b.zip', 'mod:unlisted.zip', 'modlist:order', 'modlist:hidden'],
+  sections: { order: ['b.zip', 'unlisted.zip'], hidden: ['a.zip'] },
+});
+for (const stored of memory.names.idb) {
+  failedUpdate.plan.bundle.manifest.mods.items.push({ stored, name: stored, file: stored, bytes: 1, sha256: '0'.repeat(64) });
+  failedUpdate.plan.items.push({ addr: 'mod:' + stored, kind: 'mod', group: 'mods/external' });
+}
+failedUpdate.plan.bundle.read = async () => new Uint8Array([1]);
+await applyMods(failedUpdate);
+await reconcileModOrder(failedUpdate);
+eq('坏模组按项报告，不阻断其余列表写入', failedUpdate.report.failures.map(row => row.error.id), Array(3).fill('modVerifyFailed'));
+eq('更新失败保留原有启用、禁用及未列出状态', [memory.lists.enabled, memory.lists.hidden], [['a.zip'], ['b.zip']]);
+
 /* ---------- 禁用列表写失败时不能顺手停用 ---------- */
 
 reset({ enabled: ['a.mod.zip', 'b.mod.zip'], hidden: [] }, ['a.mod.zip', 'b.mod.zip']);
