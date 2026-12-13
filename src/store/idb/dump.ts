@@ -275,18 +275,20 @@ function rewriteStores(db: IDBDatabase, stores: readonly DbStoreDump[], clear: b
  * 在已存在的库上本来也改不了。库不存在时才按包内版本与结构建，索引那时才建得出来。
  * 名单内的库由模组建库，恢复只打开已有的库。
  */
-export async function writeDatabase(dump: DbDump, options: { recreate?: boolean } = {}): Promise<DbWriteOutcome> {
+export async function writeDatabase(dump: DbDump, options: { recreate?: boolean; createOnly?: boolean } = {}): Promise<DbWriteOutcome> {
   const clear = options.recreate === true;
   const existingOnly = EXISTING_STORES_ONLY.has(dump.name);
+  const skip: DbWriteOutcome = { records: 0, cleared: false, skipped: true };
   const existing = await openDb(dump.name);
   if (existing) {
     try {
+      if (options.createOnly) return skip;
       return await rewriteStores(existing, dump.stores, clear, existingOnly);
     } finally {
       close(existing);
     }
   }
-  if (existingOnly) return { records: 0, cleared: false, skipped: true };
+  if (existingOnly) return skip;
   if (new Set(dump.stores.map(store => store.name)).size !== dump.stores.length
     || dump.stores.some(store => new Set(store.indexes.map(index => index.name)).size !== store.indexes.length)) {
     throw messageError('dbSchemaMismatch', dump.name);
@@ -309,7 +311,8 @@ export async function writeDatabase(dump: DbDump, options: { recreate?: boolean 
 
   try {
     // 枚举后若已有同版本的库，用已有库的结构检查与写入路径。
-    return created ?? await rewriteStores(db, dump.stores, clear);
+    if (created) return created;
+    return options.createOnly ? skip : await rewriteStores(db, dump.stores, clear);
   } finally {
     close(db);
   }

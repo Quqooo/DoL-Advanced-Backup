@@ -1,4 +1,5 @@
 import { writeDatabase } from '../../src/store/idb/dump.ts';
+export { writeDatabase };
 export { writeModList } from '../../src/store/mods.ts';
 
 function requestResult(request) {

@@ -129,6 +129,23 @@ const basicBlocks = new Map([
   ['data/shared', { size: 4, fill: 7 }], ['data/bad', { size: 2, fill: 1 }], ['data/unselected', { size: 1, fill: 99 }],
 ]);
 const basicDbs = [db('a', [binary('data/shared')]), db('b', [ranged('data/shared', 1, 2)]), db('unselected', [binary('data/unselected')])];
+for (const [label, change, expected = 'bundleAddressMismatch'] of [
+  ['缺主键', store => delete store.records[0].key],
+  ['缺记录值', store => delete store.records[0].value],
+  ['重复主键', store => store.records.push({ key: 0, value: 2 }), 'dbRecordKeyMismatch'],
+  ['错误自增类型', store => store.autoIncrement = 'false'],
+  ['空复合键', store => store.keyPath = []],
+  ['重复索引', store => store.indexes = Array(2).fill({ name: 'i', keyPath: 'k', unique: false, multiEntry: false })],
+  ['记录数不符', (_, section) => section.records = 2],
+]) {
+  const bad = db('b', [1]);
+  const fixture = dbFixture([basicDbs[0], bad], basicBlocks);
+  change(bad.stores[0], fixture.plan.bundle.manifest.sections[1]);
+  const { log } = memoryIdb(fixture.data);
+  let snapshots = 0;
+  const error = await rejection(() => applyPlan({ ...fixture, onBeforeWrite: async () => { snapshots++; } }));
+  eq(label + '在快照与任何写入前拒绝', [error?.id, snapshots, log.transactions], [expected, 0, []]);
+}
 let run = dbFixture([basicDbs[0], db('b', [ranged('data/shared', 1, 2), ranged('data/bad', 1, 2)]), basicDbs[2]], basicBlocks);
 let { log } = memoryIdb(run.data);
 const badRange = await rejection(() => applyPlan(run));

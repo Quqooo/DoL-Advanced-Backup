@@ -1,4 +1,5 @@
 import { nameOfAddr } from '../../core/address';
+import { hasOwn, isRecord } from '../../core/guards';
 import { IMAGE_ORDER_KEY, IMAGE_ORDER_STORE } from '../../core/constants';
 import { isAbort, messageError, throwIfAborted } from '../../core/error';
 import { IMAGE_ORDER_GROUP, imagePackDbGroup } from '../../core/group';
@@ -142,16 +143,35 @@ async function openIdbSource(bundle: RestorePlan['bundle']): Promise<IdbSource |
 }
 
 /** 库名必须与地址一致、仓名不得重复：包被改过时后面的写入会落到错误的库上 */
-function assertDbSection(section: DbSection, name: string): DbSection {
+function assertDbSection(section: DbSection, name: string, expectedRecords?: number): DbSection {
   if (!section || section.name !== name || !Number.isSafeInteger(section.version) || section.version < 1 || !Array.isArray(section.stores)) {
     throw messageError('bundleAddressMismatch');
   }
   const stores = new Set<string>();
+  const validPath = (path: unknown): boolean => typeof path === 'string'
+    || (Array.isArray(path) && path.length > 0 && path.every(part => typeof part === 'string'));
+  let count = 0;
   for (const store of section.stores) {
     // IndexedDB permits empty object store names; only missing, non-string or duplicate names are invalid.
     if (typeof store?.name !== 'string' || !Array.isArray(store.records) || stores.has(store.name)) throw messageError('bundleAddressMismatch');
     stores.add(store.name);
+    if ((store.keyPath != null && !validPath(store.keyPath))
+      || (store.autoIncrement !== undefined && typeof store.autoIncrement !== 'boolean')
+      || (store.autoIncrement && (Array.isArray(store.keyPath) || store.keyPath === ''))
+      || (store.indexes !== undefined && !Array.isArray(store.indexes))) throw messageError('bundleAddressMismatch');
+    const indexes = new Set<string>();
+    for (const index of store.indexes ?? []) {
+      if (typeof index?.name !== 'string' || indexes.has(index.name) || !validPath(index.keyPath)
+        || typeof index.unique !== 'boolean' || typeof index.multiEntry !== 'boolean'
+        || (index.multiEntry && Array.isArray(index.keyPath))) throw messageError('bundleAddressMismatch');
+      indexes.add(index.name);
+    }
+    count += store.records.length;
+    for (const row of store.records) {
+      if (!isRecord(row) || !hasOwn(row, 'key') || !hasOwn(row, 'value')) throw messageError('bundleAddressMismatch');
+    }
   }
+  if (expectedRecords !== undefined && expectedRecords !== count) throw messageError('bundleAddressMismatch');
   return section;
 }
 
@@ -168,7 +188,7 @@ export async function openDbSections(plan: RestorePlan): Promise<(name: string, 
     return async (name, onRead) => {
       const section = databases.get(name);
       if (!section) throw messageError('bundleAddressMismatch');
-      return assertDbSection(await plan.bundle.readJson<DbSection>(section.file, onRead), name);
+      return assertDbSection(await plan.bundle.readJson<DbSection>(section.file, onRead), name, section.records);
     };
   }
   const skeleton = plan.sections.idb?.dbs ?? [];
@@ -226,7 +246,7 @@ export async function applyDbs(state: ApplyState): Promise<void> {
       const outcome = await writeAddr(
         item.addr,
         { form: 'db', value: decoded },
-        { recreate: replacesDb(state.plan.mode) },
+        { recreate: replacesDb(state.plan.mode), createOnly: state.plan.mode === 'missing' && !orderMerge },
       );
       if (outcome.skipped) {
         bump(state.report, item, 'skipped');

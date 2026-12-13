@@ -58,6 +58,7 @@ export interface AddrInfo {
 export interface WriteOptions {
   /** 覆盖与干净恢复在同一事务中清空后写入。 */
   recreate?: boolean;
+  createOnly?: boolean;
 }
 
 export interface WriteOutcome {

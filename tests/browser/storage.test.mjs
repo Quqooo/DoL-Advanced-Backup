@@ -218,3 +218,22 @@ storageTest('清除 Thalia 模组列表时保留内置成员', async page => {
     lists: { builtins: ['builtin-on', 'builtin-off'], disabled: ['builtin-off'], enabled: ['builtin-on'] },
   });
 });
+
+storageTest('补缺不会写入枚举后才出现的同版本库', async page => {
+  const original = { name: 'late', version: 1, stores: [store('s', null, [{ key: 1, value: 'local' }])] };
+  const result = await page.evaluate(async original => {
+    const { seedDatabase, writeDatabase, databaseState } = await import('/storage.mjs');
+    await seedDatabase(original);
+    const before = await databaseState(original.name);
+    original.stores[0].records[0].value = 'incoming';
+    const normal = await writeDatabase(original, { createOnly: true });
+    indexedDB.databases = async () => [];
+    let race;
+    try { race = await writeDatabase(original, { createOnly: true }); }
+    finally { delete indexedDB.databases; }
+    return { normal, race, before, after: await databaseState(original.name) };
+  }, original);
+  assert.deepEqual(result.normal, { records: 0, cleared: false, skipped: true });
+  assert.deepEqual(result.race, result.normal);
+  assert.deepEqual(result.after, result.before);
+});

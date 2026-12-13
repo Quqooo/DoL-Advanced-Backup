@@ -116,8 +116,23 @@ async function validatePayloads(
       let checked = 0;
       for (const store of db.stores) {
         const path = `${label}/${store.name}`;
+        // 简单键直接去重；日期、二进制与复合键须按浏览器的键相等规则比较。
+        const simple = new Set<string | number>();
+        const complex: IDBValidKey[] = [];
         for (const record of store.records) {
-          check(record.key, `${path}/key`);
+          const raw = record.key;
+          const key = typeof raw === 'string' || typeof raw === 'number' ? raw : createDecoder(format, resolve).decode(raw);
+          if (typeof key === 'string' || typeof key === 'number') {
+            if (Number.isNaN(key) || simple.has(key)) throw messageError('dbRecordKeyMismatch', label, store.name);
+            simple.add(key);
+          } else {
+            try {
+              indexedDB.cmp(key as IDBValidKey, key as IDBValidKey);
+            } catch {
+              throw messageError('dbRecordKeyMismatch', label, store.name);
+            }
+            complex.push(key as IDBValidKey);
+          }
           check(record.value, path);
           checked++;
           const nextFrame = pause();
@@ -126,6 +141,10 @@ async function validatePayloads(
             await nextFrame;
             throwIfAborted(signal);
           }
+        }
+        complex.sort((a, b) => indexedDB.cmp(a, b));
+        for (let i = 1; i < complex.length; i++) {
+          if (indexedDB.cmp(complex[i - 1], complex[i]) === 0) throw messageError('dbRecordKeyMismatch', label, store.name);
         }
       }
       if (reuse) reusable = db;
