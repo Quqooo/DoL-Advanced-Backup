@@ -271,6 +271,8 @@ export function parseManifest(raw: unknown): ParseResult {
     if (!isRecord(item) || typeof item.name !== 'string' || typeof item.file !== 'string' || typeof item.sha256 !== 'string') {
       return { ok: false, error: 'shape' };
     }
+    if ((item.stored !== undefined && typeof item.stored !== 'string')
+      || (item.version !== undefined && typeof item.version !== 'string')) return { ok: false, error: 'shape' };
     if (!isCount(item.bytes) || !isCrc32(item.crc32)) return { ok: false, error: 'shape' };
   }
   for (const blob of raw.blobs) {

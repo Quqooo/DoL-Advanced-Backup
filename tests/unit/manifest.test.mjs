@@ -64,6 +64,11 @@ check('v3 整库分区可解析', withDbs.ok, withDbs.ok ? '' : withDbs.error);
 eq('v3 库文件表', [...dbFilesOf({ format: 3, sections: dbSections })], [['alpha', 'idb/alpha.json'], ['beta', 'idb/beta.json']]);
 eq('v2 没有库文件表', dbFilesOf({ format: 2, sections: [{ ...dbSections[0], file: 'idb.json', db: undefined }] }).size, 0);
 
+for (const field of ['stored', 'version']) {
+  const entry = { name: 'X', file: 'mods/X.zip', sha256: 'ff', bytes: 1, crc32: 'deadbeef', [field]: [] };
+  check('模组字段类型异常被拒绝 ' + field, !parseManifest({ ...base, mods: { items: [entry] } }).ok);
+}
+
 const cases = [
   ['应用名不符', { ...base, app: 'dol-data-sync' }, 'app'],
   ['更高格式号', { ...base, format: 4 }, 'newer'],

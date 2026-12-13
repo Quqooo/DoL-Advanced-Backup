@@ -142,7 +142,7 @@ reset({ enabled: ['a.mod.zip', 'b.mod.zip'], hidden: [] }, ['a.mod.zip', 'b.mod.
 await applyMods(makeState({
   mode: 'overwrite',
   selected: ['modlist:order'],
-  sections: { order: ['b.mod.zip'], hidden: null },
+  sections: { order: ['b.mod.zip', 'b.mod.zip'], hidden: null },
 }));
 eq('覆盖模式按包内顺序替换', memory.lists.enabled, ['b.mod.zip']);
 

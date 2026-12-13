@@ -1,7 +1,9 @@
 import { MOD_HIDDEN_ADDR, MOD_ORDER_ADDR } from '../../core/address';
 import { isAbort, messageError, throwIfAborted } from '../../core/error';
 import type { RestoreMode } from '../../core/types';
+import type { ManifestModItem } from '../../core/manifest';
 import { sha256Hex } from '../../pack/blob';
+import type { Bundle } from '../bundle';
 import { readIdbModLists, readModNames } from '../../store/mods';
 import { installMod, keepInstalled, skipsSelf, writeModList } from '../mods';
 import { modAddrOf, storedNameOf } from '../plan';
@@ -16,11 +18,7 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
 
 /** 以 `base` 的顺序为基准，把 `extra` 里多出来的追加在后面 */
 export function union(base: readonly string[], extra: readonly string[]): string[] {
-  const out = [...base];
-  for (const name of extra) {
-    if (!out.includes(name)) out.push(name);
-  }
-  return out;
+  return [...new Set([...base, ...extra])];
 }
 
 /**
@@ -42,7 +40,17 @@ export function withoutDisabled(order: readonly string[], hidden: readonly strin
  * 不该继续留在列表里；合并与补缺以**本机顺序**为基准，把包里多出来的追加在后面。
  */
 function listTarget(mode: RestoreMode, local: readonly string[], packed: readonly string[]): string[] {
-  return mode === 'clean' || mode === 'overwrite' ? [...packed] : union(local, packed);
+  return mode === 'clean' || mode === 'overwrite' ? [...new Set(packed)] : union(local, packed);
+}
+
+export async function readVerifiedMod(bundle: Bundle, entry: ManifestModItem, signal?: AbortSignal): Promise<Uint8Array> {
+  const bytes = await bundle.read(entry.file);
+  throwIfAborted(signal);
+  if (bytes.length !== entry.bytes || (await sha256Hex(bytes)) !== entry.sha256) {
+    throw messageError('modVerifyFailed');
+  }
+  throwIfAborted(signal);
+  return bytes;
 }
 
 type LocalLists = Awaited<ReturnType<typeof readIdbModLists>>;
@@ -59,6 +67,7 @@ interface ModEnv {
 async function installPicked(state: ApplyState): Promise<ModEnv> {
   const { manifest } = state.plan.bundle;
   const items = picked(state, 'mod');
+  const entries = new Map(manifest.mods.items.map(entry => [modAddrOf(entry), entry]));
   const localLists = await readIdbModLists();
   const localNames = await readModNames();
   throwIfAborted(state.signal);
@@ -69,7 +78,7 @@ async function installPicked(state: ApplyState): Promise<ModEnv> {
   let seen = 0;
   for (const item of items) {
     throwIfAborted(state.signal);
-    const entry = manifest.mods.items.find(candidate => modAddrOf(candidate) === item.addr);
+    const entry = entries.get(item.addr);
     state.tick?.(seen / items.length, entry?.name ?? item.addr, { unit: 'items', done: seen, total: items.length }, true);
     seen++;
     throwIfAborted(state.signal);
@@ -88,10 +97,7 @@ async function installPicked(state: ApplyState): Promise<ModEnv> {
       continue;
     }
     try {
-      const bytes = await state.plan.bundle.read(entry.file);
-      if (bytes.length !== entry.bytes || (await sha256Hex(bytes)) !== entry.sha256) {
-        throw messageError('modVerifyFailed');
-      }
+      const bytes = await readVerifiedMod(state.plan.bundle, entry, state.signal);
       throwIfAborted(state.signal);
       await installMod(item.addr, bytes);
       installed.push(stored);

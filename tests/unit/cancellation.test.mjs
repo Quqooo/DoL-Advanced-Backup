@@ -251,6 +251,7 @@ test('安卓取消时等待当前分卷保存回调，不再打开下一卷', as
 const { applyPlan } = await load('restore/apply/index.ts', 'cancellation-mirror', {
   plugins: [stubPlugin([
     [/plan\/sections$/, 'export function verifySectionIndex() {}'],
+    [/plan\/items$/, 'export function modAddrOf() { throw new Error("unexpected mod"); }'],
     [/plan\/mirror$/, 'export function freezeMirror() { throw new Error("already frozen"); } export function prepareMirror() {}'],
     [/db-targets$/, 'export function assertSelectedDbTargets() {}'],
     [/store\/idb$/, 'export async function databases() { return []; }'],
@@ -259,7 +260,7 @@ const { applyPlan } = await load('restore/apply/index.ts', 'cancellation-mirror'
     [/^\.\/dbs$/, 'export async function applyDbs() {} export async function openDbSections() {}'],
     [/^\.\/saves$/, 'export async function applySaves() {} export async function applyLegacy() {}'],
     [/^\.\/keys$/, 'export async function applyKeys(state) { state.report.applied.settings = 1; }'],
-    [/^\.\/mods$/, 'export async function applyMods() {} export async function reconcileModOrder() { globalThis.__mirrorCancel.reconciled++; } export function isLocalModPackageKey() { return false; } export async function uninstallMod() { throw new Error("unexpected mod removal"); }'],
+    [/^\.\/mods$/, 'export async function readVerifiedMod() { throw new Error("unexpected mod"); } export async function applyMods() {} export async function reconcileModOrder() { globalThis.__mirrorCancel.reconciled++; } export function isLocalModPackageKey() { return false; } export async function uninstallMod() { throw new Error("unexpected mod removal"); }'],
   ])],
 });
 

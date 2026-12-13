@@ -194,6 +194,19 @@ for (const boundary of ['next-db', 'apply']) {
   const error = await rejection(() => applyPlan({ plan, selected: new Set(['save:legacy']) }));
   eq('旧存档空壳不能覆盖本机存档', [error?.id, log.enumerations], ['saveUndecodable', 0]);
 }
+{
+  const { plan, data } = dbFixture([basicDbs[0]], basicBlocks);
+  const mod = { name: 'probe', stored: 'probe.zip', file: 'mods/probe.zip', bytes: 4, sha256: '0'.repeat(64) };
+  plan.bundle.manifest.mods = { items: [mod] };
+  plan.items.push({ addr: 'mod:probe.zip', kind: 'mod', group: 'mods/external' });
+  const read = plan.bundle.read;
+  plan.bundle.read = file => file === mod.file ? new Uint8Array(4) : read(file);
+  const { log } = memoryIdb(data);
+  let snapshots = 0;
+  const error = await rejection(() => applyPlan({ plan, selected: new Set(['idb:a', 'mod:probe.zip']),
+    onBeforeWrite: async () => { snapshots++; } }));
+  eq('同长度模组哈希不符时不建快照或写入前面的库', [error?.id, snapshots, log.transactions], ['modVerifyFailed', 0, []]);
+}
 const row = (slot, title) => ({ slot, data: { title } });
 function saveFixture(mode, { saves = [row(1, 'new')], details = [], previousSaves = [row(1, 'old')], failDetailDelete } = {}) {
   const game = { saves: new Map(previousSaves.map(record => [record.slot, record])), details: new Map([1, 2].map(slot => [slot, row(slot, 'old-detail')])) };
